@@ -1,12 +1,15 @@
-"""The map page. Started by `tangent ui` with the project folder as its argument."""
+"""The overview of all projects, and each project's map. Started by `tangent ui`,
+with a project folder as its argument to open that map first."""
 
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import streamlit as st
 
 from tangent_mcp.models import Branch, TangentError
 from tangent_mcp.project import open_store
+from tangent_mcp.registry import is_usable, load, names, register, unregister
 from tangent_mcp.store import MAP_SESSION
 from tangent_mcp.ui.tree import (
     MapNode,
@@ -18,6 +21,7 @@ from tangent_mcp.ui.tree import (
     plain,
     subtree_size,
 )
+from tangent_mcp.ui.overview import ago, project_cards
 
 REFRESH_SECONDS = 3
 STATUSES = ["open", "concluded", "parked"]
@@ -25,10 +29,67 @@ FIELDS = ("title", "short_summary", "summary", "conclusion", "status")
 SHOW = ["All", "Open", "Parked", "Concluded"]
 BADGE_COLORS = {"open": "blue", "parked": "orange", "concluded": "green"}
 
-project = Path(sys.argv[1])
+HOME = Path.home()
+PAGE_STATE = ("opened", "confirm_delete", "editing", "drawn", "flow", "flow_seen", "show", "search")
+state = st.session_state
+
+# `tangent ui <folder>` opens that map first; after that the address decides.
+if len(sys.argv) > 1 and sys.argv[1] and not state.get("started"):
+    first = Path(sys.argv[1]).resolve()
+    register(HOME, first)
+    st.query_params["project"] = next(n for n, f in names(load(HOME)).items() if f == first)
+state.started = True
+
+usable = {n: f for n, f in names(load(HOME)).items() if is_usable(f)}
+chosen = st.query_params.get("project")
+
+
+@st.fragment(run_every=3)
+def overview() -> None:
+    cards = project_cards(HOME)
+    if not cards:
+        st.info("No projects yet. Run `tangent init` in a project folder.")
+        return
+    now = datetime.now(UTC)
+    columns = st.columns(2, gap="medium")
+    for i, card in enumerate(cards):
+        with columns[i % 2].container(border=True):
+            if not card.usable:
+                st.markdown(f"**{plain(card.name)}**")
+                st.caption(f"Not found at {plain(str(card.folder))}")
+                if st.button("Remove from list", key=f"remove-{i}", type="tertiary"):
+                    unregister(HOME, card.folder)
+                    st.rerun()
+                continue
+            if st.button(f"📁 **{plain(card.name)}** →", key=f"open-{i}", type="tertiary"):
+                st.query_params["project"] = card.name
+                st.rerun(scope="app")
+            st.caption(f"{plain(str(card.folder))} · {ago(card.last_activity, now)}")
+            with st.container(horizontal=True, gap="small"):
+                for status in ("open", "parked", "concluded"):
+                    st.badge(f"{card.totals[status]} {status}", color=BADGE_COLORS[status])
+            if card.current.parent_id is None:
+                st.caption("📍 No branch yet")
+            else:
+                st.markdown(f"📍 Now: **{plain(card.current.title)}**")
+            for branch in card.recent_open:
+                st.markdown(f"{badge_text('open')[0]} {plain(branch.title)}")
+
+
+if chosen not in usable:
+    st.set_page_config(page_title="Tangent", page_icon="🌿", layout="wide")
+    st.title("Tangent")
+    st.caption("Your projects, most recently discussed first. Click one to open its map.")
+    overview()
+    st.stop()
+
+project = usable[chosen]
 st.set_page_config(page_title=f"Tangent · {project.name}", page_icon="🌿", layout="wide")
 store = open_store(project)
-state = st.session_state
+if state.get("shown_project") != project:  # nothing carries over from another map
+    for key in PAGE_STATE:
+        state.pop(key, None)
+    state.shown_project = project
 state.setdefault("opened", None)  # the Branch as it was when the user opened or began editing it
 state.setdefault("version", 0)  # new widget keys each time a branch is (re)opened
 state.setdefault("confirm_delete", None)
@@ -347,6 +408,9 @@ def panel() -> None:
 
 if state.pop("clear_filters", False):
     state.show, state.search = "All", ""
+if st.button("← All projects", type="tertiary"):
+    del st.query_params["project"]
+    st.rerun()
 summary_bar()
 controls()
 left, right = st.columns([3, 2], gap="large")

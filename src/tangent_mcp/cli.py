@@ -29,14 +29,15 @@ def _init(args: argparse.Namespace) -> int:
 def _ui(args: argparse.Namespace) -> int:
     from .project import DATA_DIR, DB_NAME, resolve_project
 
-    env, folder = os.environ, Path.cwd()
+    project = ""  # none: the overview of all projects
     if args.path:
-        env, folder = {}, Path(args.path).expanduser().resolve()
+        folder = Path(args.path).expanduser().resolve()
         if not folder.is_dir():
             raise TangentError(f"{folder} isn't a folder.")
-    project = resolve_project(env, [], folder, Path.home())
-    if not (project / DATA_DIR / DB_NAME).exists():
-        raise TangentError(f"Nothing has been recorded for {project} yet.")
+        found = resolve_project({}, [], folder, Path.home())
+        if not (found / DATA_DIR / DB_NAME).exists():
+            raise TangentError(f"Nothing has been recorded for {found} yet.")
+        project = str(found)
     if not (find_spec("streamlit") and find_spec("streamlit_flow")):
         raise TangentError(f"The map needs Streamlit. Run:\n  {UI_COMMAND}")
     app = Path(__file__).parent / "ui" / "app.py"
@@ -49,7 +50,7 @@ def _ui(args: argparse.Namespace) -> int:
         "--theme.primaryColor", "#2563eb",
         "--theme.baseFontSize", "17",
         "--client.toolbarMode", "minimal",
-        "--", str(project),
+        "--", *([project] if project else []),
     ])  # fmt: skip
 
 
@@ -74,8 +75,8 @@ def main(argv: list[str] | None = None) -> int:
         help="also remind Claude Code to check for a branch on every message",
     )
     init.set_defaults(run=_init)
-    ui = commands.add_parser("ui", help="open the map")
-    ui.add_argument("path", nargs="?", help="project folder (default: the current one)")
+    ui = commands.add_parser("ui", help="open the overview of your projects, or one map")
+    ui.add_argument("path", nargs="?", help="a project folder to open (default: all projects)")
     ui.set_defaults(run=_ui)
     hook = commands.add_parser("hook", help="print the reminder used by the Claude Code hook")
     hook.set_defaults(run=_hook)

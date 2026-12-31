@@ -66,15 +66,25 @@ In a git repository Tangent works without this step. In any other folder it's re
 **3. Talk to your agent as usual.** It records branches by itself. To force one, say "log
 this as a tangent".
 
-## See the map
-
-In the project's folder:
+## See your projects
 
 ```bash
 uvx --from 'tangent-mcp[ui] @ git+https://github.com/amanraj09/tangent' tangent ui
 ```
 
-Click a branch to read or edit it. New branches appear within a few seconds.
+This opens an overview of every project Tangent knows, most recently discussed first, with
+where you are in each. Click one to open its map. To open one project's map directly, add
+its folder: `tangent ui ~/code/my-app`.
+
+On a map, click a branch to read it, and press Edit to change it. New branches appear
+within a few seconds.
+
+## Several projects in one chat
+
+If you talk about another project in the middle of a chat, the agent records those
+branches in that project's map, as long as Tangent knows the project (it's on the
+overview). Each project keeps its own place, so the chat picks up where it was when you
+come back. Say "this is about my-app" if the agent puts something in the wrong project.
 
 ## Good to know
 
@@ -84,7 +94,8 @@ Click a branch to read or edit it. New branches appear within a few seconds.
   instructions add roughly 900 tokens to a session, the rules file adds a few hundred, and
   each recorded branch adds a little more.
 - **Where data lives.** In `.tangent/tangent.db` in your project, which git ignores.
-  Delete the `.tangent` folder to start over.
+  Delete the `.tangent` folder to start over. The list of your projects is in
+  `~/.tangent/projects.json`.
 - **Which project?** The top folder of the git repository the agent is working in. If an
   agent picks the wrong one, set `TANGENT_PROJECT` to the right folder in its MCP config.
 - **Git worktrees** each have their own map.

@@ -45,7 +45,7 @@ def test_errors_go_to_stderr(repo, capsys):
 
 
 def test_ui_without_database(repo, capsys):
-    assert cli.main(["ui"]) == 1
+    assert cli.main(["ui", "."]) == 1
     assert "othing has been recorded" in capsys.readouterr().err
     assert [p.name for p in repo.iterdir()] == [".git"]
 
@@ -83,6 +83,13 @@ def test_ui_command_is_local_and_private(repo, tmp_path, monkeypatch):
         "--client.toolbarMode": "minimal",
     }
     assert argv[argv.index("--") + 1 :] == [str(repo)]
+
+
+def test_ui_without_path_opens_overview(repo, monkeypatch):
+    started = []
+    monkeypatch.setattr(subprocess, "call", lambda argv: started.append(argv) or 0)
+    assert cli.main(["ui"]) == 0
+    assert started[0][-1] == "--"
 
 
 def test_ui_given_path_beats_env(repo, tmp_path, monkeypatch):

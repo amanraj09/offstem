@@ -343,3 +343,100 @@ def test_save_after_deleted_elsewhere_is_handled(page, store):
     field(page, "Title").set_value("X")
     ok(button(page, "Save").click().run())
     assert "no longer exists" in shown(page)
+
+
+# --- the overview of all projects ---
+
+from datetime import UTC, datetime  # noqa: E402
+
+from tangent_mcp.registry import load, register  # noqa: E402
+from tangent_mcp.ui.overview import ago, project_cards  # noqa: E402
+
+
+def test_ago():
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    assert [ago(t, now) for t in (
+        "2026-12-31T11:59:30+00:00", "2026-12-31T11:55:00+00:00", "2026-12-31T09:00:00+00:00",
+        "2026-12-30T08:00:00+00:00", "2026-12-27T12:00:00+00:00", "2026-11-02T12:00:00+00:00", "",
+    )] == ["just now", "5 min ago", "3 h ago", "yesterday", "4 days ago", "2026-11-02", "never"]
+
+
+def make_project(tmp_path, name, *titles):
+    folder = tmp_path / name
+    (folder / ".git").mkdir(parents=True)
+    s = open_store(folder)
+    s.ensure_session("s1", "cursor")
+    for title in titles:
+        s.start_branch("s1", title, f"About {title}")
+    register(Path.home(), folder)
+    return folder
+
+
+def test_cards_sorted_by_activity(tmp_path):
+    make_project(tmp_path, "older", "A")
+    newer = make_project(tmp_path, "newer", "B", "C", "D", "E")
+    (tmp_path / "gone").mkdir()
+    register(Path.home(), tmp_path / "gone")
+    cards = project_cards(Path.home())
+    assert [(c.name, c.usable) for c in cards] == [("newer", True), ("older", True), ("gone", False)]
+    first = cards[0]
+    assert first.folder == newer.resolve() and first.current.title == "E"
+    assert first.totals == {"open": 4, "parked": 0, "concluded": 0}
+    assert [b.title for b in first.recent_open] == ["E", "D", "C"]
+
+
+@pytest.fixture
+def overview(tmp_path, monkeypatch):
+    make_project(tmp_path, "alpha", "Caching")
+    make_project(tmp_path, "beta", "<b>Auth</b>")
+    monkeypatch.setattr(sys, "argv", ["app.py"])
+    return ok(AppTest.from_file(APP, default_timeout=20).run())
+
+
+def test_overview_lists_projects(overview):
+    text = shown(overview)
+    assert "Caching" in text and "<b>Auth</b>" in text and "1 open" in text
+    assert not [m for m in overview.markdown if "<b>" in str(m.value)]
+    assert button(overview, "beta") and button(overview, "alpha")
+
+
+def test_card_opens_map(overview):
+    overview.session_state["view"] = "List"
+    ok(button(overview, "alpha").click().run())
+    assert overview.query_params["project"] == "alpha" and row(overview, "Caching")
+
+
+def test_back_to_all_projects(overview):
+    overview.session_state["view"] = "List"
+    ok(button(overview, "alpha").click().run())
+    ok(row(overview, "Caching").click().run())
+    ok(button(overview, "All projects").click().run())
+    assert "project" not in overview.query_params
+    ok(button(overview, "beta").click().run())
+    assert row(overview, "Auth") and "About Caching" not in shown(overview)  # no panel carried over
+
+
+def test_unlisted_project_param_shows_overview(tmp_path, monkeypatch):
+    make_project(tmp_path, "alpha", "Caching")
+    monkeypatch.setattr(sys, "argv", ["app.py"])
+    at = AppTest.from_file(APP, default_timeout=20)
+    at.query_params["project"] = "../../etc"
+    ok(at.run())
+    assert button(at, "alpha")
+
+
+def test_remove_missing_project(tmp_path, monkeypatch):
+    make_project(tmp_path, "alpha")
+    (tmp_path / "gone").mkdir()
+    register(Path.home(), tmp_path / "gone")
+    monkeypatch.setattr(sys, "argv", ["app.py"])
+    at = ok(AppTest.from_file(APP, default_timeout=20).run())
+    assert "Not found" in shown(at)
+    ok(button(at, "Remove from list").click().run())
+    assert load(Path.home()) == [(tmp_path / "alpha").resolve()]
+
+
+def test_overview_empty(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["app.py"])
+    at = ok(AppTest.from_file(APP, default_timeout=20).run())
+    assert "No projects yet" in shown(at)
