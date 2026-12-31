@@ -391,3 +391,11 @@ def test_unknown_columns_are_ignored(store):
     with sqlite3.connect(store._path) as db:
         db.execute("ALTER TABLE branches ADD COLUMN from_the_future TEXT")
     assert store.get_branch("b0").title == "demo"
+
+
+def test_second_question_goes_beside_the_first(store):
+    store.start_branch("s1", "Storage", "s")
+    first, _ = offer(store, "SQLite", "Postgres")
+    second, _ = offer(store, "Cloud", "Local", question="Where does it run?")
+    assert second.parent_id == "b1"
+    assert [b.title for b in store.children(first.id)] == ["SQLite", "Postgres"]

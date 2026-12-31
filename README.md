@@ -108,6 +108,12 @@ come back. Say "this is about my-app" if the agent puts something in the wrong p
   agent picks the wrong one, set `TANGENT_PROJECT` to the right folder in its MCP config.
 - **Git worktrees** each have their own map.
 
+## Upgrading
+
+After upgrading Tangent, restart any open agent chats and any map page (`tangent ui`). A
+new version may update a project's database, and a chat still running the old version
+can't read it afterwards.
+
 ## Develop
 
 ```bash

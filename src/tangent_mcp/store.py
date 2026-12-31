@@ -6,9 +6,9 @@ import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import fields
 from datetime import UTC, datetime
 from pathlib import Path
-from dataclasses import fields
 from typing import get_args
 
 from .models import Branch, Note, Session, Status, TangentError
@@ -359,6 +359,10 @@ class Store:
             session = self._seen(db, session_id)
             parent = _key(parent_id or session.current_branch_id)
             above = self._get(db, parent)
+            if parent_id is None and above.kind == "question" and above.parent_id:
+                # Sitting at a question, before any option was chosen: a new question
+                # is a follow-up beside it, not one of its options.
+                parent, above = _key(above.parent_id), self._get(db, _key(above.parent_id))
             if above.status == "untried":
                 self._open(db, parent)  # offering options inside it means exploring it
             now = _now()
