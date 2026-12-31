@@ -79,6 +79,14 @@ its folder: `tangent ui ~/code/my-app`.
 On a map, click a branch to read it, and press Edit to change it. New branches appear
 within a few seconds.
 
+## Options and "where was I?"
+
+When the agent asks you to choose between options, Tangent records the question and every
+option. Options nobody has explored stay *untried*, and appear as faded, dashed cards on the
+map. The agent says nothing about this while you talk. Ask "where was I?" or "take me back"
+at any time, and it tells you the path you took and which questions still have untried
+options.
+
 ## Several projects in one chat
 
 If you talk about another project in the middle of a chat, the agent records those

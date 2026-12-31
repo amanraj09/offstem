@@ -10,7 +10,9 @@ STATUS_STYLE: dict[str, tuple[str, str]] = {
     "open": ("○", "#2563eb"),
     "parked": ("⏸\ufe0e", "#d97706"),  # \ufe0e: a plain symbol, not an emoji
     "concluded": ("✓", "#16a34a"),
+    "untried": ("◌", "#9ca3af"),
 }
+QUESTION_COLOR = "#7c3aed"
 TEXT_LENGTH = 80
 
 
@@ -23,6 +25,8 @@ class MapNode:
     is_current: bool
     depth: int
     dimmed: bool  # shown only as context for a match below it
+    kind: str = "topic"
+    dashed: bool = False  # an option nobody has explored yet
 
 
 _ESCAPES = str.maketrans({c: f"&#{ord(c)};" for c in string.punctuation})
@@ -35,21 +39,35 @@ def plain(text: str) -> str:
 
 
 def badge_text(status: str) -> str:
-    return f"{STATUS_STYLE[status][0]} {status}"
+    icon = STATUS_STYLE.get(status, ("",))[0]  # a status from a later version: shown plainly
+    return f"{icon} {status}".strip()
+
+
+def shown_statuses(totals: dict[str, int]) -> list[str]:
+    """Untried only appears once there are options nobody has explored."""
+    return ["open", "parked", "concluded"] + (["untried"] if totals.get("untried") else [])
+
+
+def tried_text(options: list[Branch]) -> str:
+    tried = sum(o.status != "untried" for o in options)
+    return f"{tried} of {len(options)} tried"
 
 
 def counts(branches: list[Branch]) -> dict[str, int]:
     totals = dict.fromkeys(STATUS_STYLE, 0)
     for b in branches:
-        if b.parent_id is not None:
+        if b.parent_id is not None and b.status in totals:
             totals[b.status] += 1
     return totals
 
 
-def _label(b: Branch, is_current: bool) -> str:
-    parts = [f"**{plain(cut(b.title, TEXT_LENGTH))}**"]
+def _label(b: Branch, is_current: bool, options: list[Branch]) -> str:
+    title = f"**{plain(cut(b.title, TEXT_LENGTH))}**"
+    parts = [f"❓ {title}" if b.kind == "question" else title]
     if b.short_summary:
         parts.append(plain(cut(b.short_summary, TEXT_LENGTH)))
+    if b.kind == "question" and options:
+        parts.append(tried_text(options))
     parts.append(badge_text(b.status))
     if is_current:
         parts.append("📍 you are here")
@@ -104,11 +122,14 @@ def build_nodes(
             MapNode(
                 b.id,
                 None if depth == 0 else b.parent_id,
-                _label(b, is_current),
-                STATUS_STYLE[b.status][1],
+                _label(b, is_current, children.get(b.id, [])),
+                QUESTION_COLOR if b.kind == "question"
+                else STATUS_STYLE.get(b.status, ("", "#6b7280"))[1],
                 is_current,
                 depth,
                 b.id in context,
+                b.kind,
+                b.status == "untried",
             )
         )
         todo += [(child, depth + 1) for child in reversed(children.get(b.id, []))]

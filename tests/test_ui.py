@@ -82,7 +82,7 @@ def test_badge_text():
 
 
 def test_counts_exclude_root():
-    assert counts(TREE) == {"open": 3, "parked": 1, "concluded": 0}
+    assert counts(TREE) == {"open": 3, "parked": 1, "concluded": 0, "untried": 0}
 
 
 def test_filter_by_status_keeps_ancestors_as_context():
@@ -158,11 +158,12 @@ def shown(at):
 
 
 def button(at, label):
-    return next(b for b in at.button if label in b.label)
+    return next(b for b in at.button if label in html.unescape(b.label))
 
 
 def row(at, title):
-    return next(b for b in at.button if (b.key or "").startswith("list-") and title in b.label)
+    return next(b for b in at.button
+                if (b.key or "").startswith("list-") and title in html.unescape(b.label))
 
 
 def field(at, label):
@@ -381,7 +382,7 @@ def test_cards_sorted_by_activity(tmp_path):
     assert [(c.name, c.usable) for c in cards] == [("newer", True), ("older", True), ("gone", False)]
     first = cards[0]
     assert first.folder == newer.resolve() and first.current.title == "E"
-    assert first.totals == {"open": 4, "parked": 0, "concluded": 0}
+    assert first.totals == {"open": 4, "parked": 0, "concluded": 0, "untried": 0}
     assert [b.title for b in first.recent_open] == ["E", "D", "C"]
 
 
@@ -464,3 +465,79 @@ def test_overview_doesnt_write(tmp_path):
     finally:
         for path in (data, *data.iterdir()):
             path.chmod(0o700)
+
+
+
+# --- questions and untried options ---
+
+from tangent_mcp.ui.tree import QUESTION_COLOR  # noqa: E402
+
+
+QUESTION_TREE = [
+    make("b0", None, "repo"),
+    make("b1", "b0", "Which database?", kind="question"),
+    make("b2", "b1", "SQLite", status="concluded"),
+    make("b3", "b1", "Postgres", status="untried"),
+]
+
+
+def test_question_label_counts_tried():
+    question = build_nodes(QUESTION_TREE, "b0")[0]
+    assert question.label.startswith("❓") and "1 of 2 tried" in question.label
+    assert question.color == QUESTION_COLOR and question.kind == "question"
+
+
+def test_untried_card_is_dashed_and_grey():
+    untried = build_nodes(QUESTION_TREE, "b0")[-1]
+    assert (untried.dashed, untried.color) == (True, "#9ca3af") and "◌ untried" in untried.label
+    assert not build_nodes(QUESTION_TREE, "b0")[1].dashed
+
+
+def test_counts_include_untried():
+    assert counts(QUESTION_TREE) == {"open": 1, "parked": 0, "concluded": 1, "untried": 1}
+
+
+@pytest.fixture
+def asked(page, store):
+    store.offer_options("s1", "Which cache?", ["Redis", "<b>Memory</b>"])
+    return ok(page.run())
+
+
+def test_untried_badge_when_any(asked):
+    assert "2 untried" in shown(asked)
+
+
+def test_no_untried_badge_without_options(page):
+    assert "untried" not in shown(page)
+
+
+def test_question_reading_view(asked, store):
+    store.close_branch("s1", "Compared.", "Redis it is.", "concluded")
+    ok(asked.run())
+    open_branch(asked, "Which cache?")
+    text = shown(asked)
+    assert "Decided" in text and "Redis it is." in text and "0 of 2 tried" in text
+    ok(button(asked, "Option: Redis").click().run())
+    assert row(asked, "Redis") and "Which cache?" not in [e.value for e in asked.subheader]
+
+
+def test_question_reading_view_escapes(asked):
+    open_branch(asked, "Which cache?")
+    rendered = [str(e.value) for kind in (asked.markdown, asked.caption) for e in kind]
+    rendered += [b.label for b in asked.button]
+    assert not [r for r in rendered if "<b>" in r]
+
+
+def test_untried_filter(asked):
+    asked.session_state["show"] = "Untried"
+    ok(asked.run())
+    assert not row(asked, "Redis").disabled and row(asked, "Which cache?").disabled
+
+
+def test_untried_status_only_under_question(asked):
+    open_branch(asked, "Redis")
+    edit(asked)
+    assert "untried" in field(asked, "Status").options
+    open_branch(asked, "Storage")
+    edit(asked)
+    assert "untried" not in field(asked, "Status").options

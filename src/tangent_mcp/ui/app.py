@@ -19,15 +19,18 @@ from tangent_mcp.ui.tree import (
     counts,
     is_new_click,
     plain,
+    shown_statuses,
     subtree_size,
+    tried_text,
 )
 from tangent_mcp.ui.overview import ago, project_cards
 
 REFRESH_SECONDS = 3
 STATUSES = ["open", "concluded", "parked"]
+OPTION_STATUSES = [*STATUSES, "untried"]
 FIELDS = ("title", "short_summary", "summary", "conclusion", "status")
-SHOW = ["All", "Open", "Parked", "Concluded"]
-BADGE_COLORS = {"open": "blue", "parked": "orange", "concluded": "green"}
+SHOW = ["All", "Open", "Parked", "Concluded", "Untried"]
+BADGE_COLORS = {"open": "blue", "parked": "orange", "concluded": "green", "untried": "gray"}
 
 HOME = Path.home()
 PAGE_STATE = ("opened", "confirm_delete", "editing", "drawn", "flow", "flow_seen", "show", "search")
@@ -69,7 +72,7 @@ def overview() -> None:
                 st.rerun(scope="app")
             st.caption(f"{plain(str(card.folder))} · {ago(card.last_activity, now)}")
             with st.container(horizontal=True, gap="small"):
-                for status in ("open", "parked", "concluded"):
+                for status in shown_statuses(card.totals):
                     st.badge(f"{card.totals[status]} {status}", color=BADGE_COLORS[status])
             if card.current.parent_id is None:
                 st.caption("📍 No branch yet")
@@ -144,7 +147,7 @@ def summary_bar() -> None:
         if st.button(f"📁 {plain(project.name)}", type="tertiary", help="Project notes"):
             go("b0")
         totals = counts(branches)
-        for status in ("open", "parked", "concluded"):
+        for status in shown_statuses(totals):
             st.badge(
                 f"{totals[status]} {status}",
                 icon=None,
@@ -169,7 +172,7 @@ def draw_map(nodes: list[MapNode]) -> str | None:
     """Draw the tree; return the id of a node that was just clicked."""
     from streamlit_flow import streamlit_flow
     from streamlit_flow.elements import StreamlitFlowEdge, StreamlitFlowNode
-    from streamlit_flow.layouts import TreeLayout
+    from streamlit_flow.layouts import LayeredLayout
     from streamlit_flow.state import StreamlitFlowState
 
     # A new state resets pan, zoom and selection, so only make one on a change.
@@ -202,7 +205,8 @@ def draw_map(nodes: list[MapNode]) -> str | None:
                         "color": "#111827",
                         "background": "#ffffff",
                         "borderRadius": "10px",
-                        "border": f"{4 if n.is_current else 2}px solid {n.color}",
+                        "border": f"{4 if n.is_current else 2}px"
+                        f" {'dashed' if n.dashed else 'solid'} {n.color}",
                         "boxShadow": "0 1px 3px rgba(15, 23, 42, 0.08)",
                         "opacity": 0.45 if n.dimmed else 1,
                     },
@@ -225,7 +229,7 @@ def draw_map(nodes: list[MapNode]) -> str | None:
         state.flow,
         height=540,
         fit_view=True,
-        layout=TreeLayout("down", node_node_spacing=24),
+        layout=LayeredLayout("down", node_node_spacing=24, node_layer_spacing=48),
         get_node_on_click=True,
         min_zoom=0.8,
         hide_watermark=True,
@@ -277,7 +281,9 @@ def reading_view(branch: Branch) -> None:
             st.caption("The project itself: notes an agent left outside any branch.")
         else:
             with st.container(horizontal=True, gap="small"):
-                st.badge(badge_text(branch.status), color=BADGE_COLORS[branch.status])
+                if branch.kind == "question":
+                    st.badge("❓ question", color="violet")
+                st.badge(badge_text(branch.status), color=BADGE_COLORS.get(branch.status, "gray"))
                 if branch.id == store.active_branch_id():
                     st.badge("📍 you are here", color="gray")
             st.caption(
@@ -286,10 +292,19 @@ def reading_view(branch: Branch) -> None:
             )
         if branch.short_summary:
             st.markdown(plain(branch.short_summary))
+        options = store.children(branch.id) if branch.kind == "question" else []
         if branch.conclusion:
+            if branch.kind == "question":
+                st.markdown("**Decided**")
             st.success(plain(branch.conclusion), icon="✅")
+        elif branch.kind == "question":
+            st.caption("Not decided yet.")
         elif not is_root:
             st.caption("No conclusion yet.")
+        if options:
+            st.markdown(f"**Options** · {tried_text(options)}")
+            for option in options:
+                link("Option", option)
         if branch.summary:
             st.markdown("**Summary**")
             st.markdown(plain(branch.summary))
@@ -301,8 +316,9 @@ def reading_view(branch: Branch) -> None:
     notes_section(branch)
     if branch.parent_id and branch.parent_id != "b0":
         link("Parent", store.get_branch(branch.parent_id))
-    for child in store.children(branch.id):
-        link("Child", child)
+    if branch.kind != "question":
+        for child in store.children(branch.id):
+            link("Child", child)
 
 
 def link(label: str, branch: Branch) -> None:
@@ -350,8 +366,12 @@ def edit_form(opened: Branch, current: Branch) -> None:
             "conclusion": st.text_area("Conclusion", opened.conclusion, key=f"conclusion-{key}"),
         }
         if not is_root:
+            parent = store.get_branch(opened.parent_id)
+            choices = OPTION_STATUSES if parent.kind == "question" else STATUSES
+            if opened.status not in choices:
+                choices = [*choices, opened.status]
             edited["status"] = st.selectbox(
-                "Status", STATUSES, STATUSES.index(opened.status), key=f"status-{key}"
+                "Status", choices, choices.index(opened.status), key=f"status-{key}"
             )
         save, cancel = st.columns(2)
         if save.form_submit_button("Save", type="primary", width="stretch"):
