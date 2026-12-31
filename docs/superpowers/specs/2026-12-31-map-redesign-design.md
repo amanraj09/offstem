@@ -40,8 +40,8 @@ discussions stand. Editing is an occasional fix.
 
 - No new data, no changes to the store, the MCP server or the agent rules.
 - No drag-to-rearrange, no merging branches.
-- No dark mode toggle (Streamlit follows the system setting; the theme only
-  sets colors and fonts).
+- No dark mode. The map always uses one light theme, so the status colors
+  stay readable.
 
 ## Anti-goals
 
@@ -80,6 +80,10 @@ keeps the swap-later option the original design wanted.
 - **Empty states**: no branches yet → one friendly line explaining that
   branches appear as you talk with a connected agent. A filter with no matches
   → "No branches match" with a way to clear it.
+- **The project itself**: clicking the project name in the summary bar opens
+  the root's reading view, so notes an agent left on the project stay visible
+  even though the root has no card. Like today, the root has no status and
+  can't be deleted.
 - Agent-written text keeps today's escaping in every new place it appears.
 
 ## Left to the builder
