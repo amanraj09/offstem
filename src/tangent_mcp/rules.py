@@ -20,8 +20,10 @@ mentioned but never explored are a note on the parent.
 above say.
 
 When a topic is finished, call close_branch with its summary and conclusion before moving \
-on. If the user moves on mid-topic, just start or switch; the branch stays open. New \
+on. Closing replaces what was saved before, so on a branch you returned to, build on its \
+earlier summary. If the user moves on mid-topic, just start or switch; the branch stays open. New \
 branches go under the current one, so pass parent_id when the topic belongs elsewhere. \
+If your own work drifts into a sustained new topic, record that too. \
 Don't announce or ask about any of this; keep answering the user."""
 
 SERVER_INSTRUCTIONS = f"""{BRANCH_RULES}

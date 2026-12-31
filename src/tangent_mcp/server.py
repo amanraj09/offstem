@@ -1,5 +1,6 @@
 """The MCP server: seven tools over the project's store."""
 
+import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Literal
@@ -10,11 +11,16 @@ from mcp.server.mcpserver import Context, ListRoots, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ListRootsResult
 
-from .models import TangentError
+from .models import Branch, TangentError
 from .project import open_store, resolve_project
 from .render import branch_line, detail_text, footer, matches_text, status_text
 from .rules import SERVER_INSTRUCTIONS
 from .store import Store
+
+
+def details(store: Store, branch: Branch) -> str:
+    parent = store.get_branch(branch.parent_id) if branch.parent_id else None
+    return detail_text(branch, parent, store.children(branch.id), store.notes(branch.id))
 
 
 def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
@@ -23,12 +29,21 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
     session_id = uuid4().hex
     project: Path | None = None
 
-    def workspace_roots(ctx: Context) -> ListRootsResult | ListRoots:
+    async def workspace_roots(ctx: Context) -> ListRootsResult | ListRoots:
         # Asking a client that doesn't support roots fails the whole tool call.
         capabilities = ctx.client_capabilities
         supported = capabilities is not None and capabilities.roots is not None
         if supported and project is None and not env.get("TANGENT_PROJECT"):
-            return ListRoots()
+            if not ctx.session.can_send_request:
+                return ListRoots()  # 2026 protocol: the SDK asks as part of this call
+            # Older protocol: ask directly, so that a client that answers with an
+            # error or an odd address costs us the hint, not every tool.
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    return await ctx.session.list_roots()
+            except Exception:
+                pass
         return ListRootsResult(roots=[])
 
     Roots = Annotated[ListRootsResult, Resolve(workspace_roots)]
@@ -67,10 +82,10 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
 
     @server.tool(structured_output=False)
     def switch_branch(ctx: Context, roots: Roots, branch_id: str) -> str:
-        """Return to an existing branch. Reopens it if it was closed."""
+        """Return to an existing branch and show what it recorded. Reopens it if it was closed."""
         return run(
             ctx, roots,
-            lambda s: "Switched to " + branch_line(s.switch_branch(session_id, branch_id)),
+            lambda s: "Switched to " + details(s, s.switch_branch(session_id, branch_id)),
         )
 
     @server.tool(structured_output=False)
@@ -101,13 +116,7 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
     @server.tool(structured_output=False)
     def get_branch(ctx: Context, roots: Roots, branch_id: str) -> str:
         """Show everything recorded about a branch."""
-
-        def action(s: Store) -> str:
-            branch = s.get_branch(branch_id)
-            parent = s.get_branch(branch.parent_id) if branch.parent_id else None
-            return detail_text(branch, parent, s.children(branch.id), s.notes(branch.id))
-
-        return run(ctx, roots, action)
+        return run(ctx, roots, lambda s: details(s, s.get_branch(branch_id)))
 
     @server.tool(structured_output=False)
     def find_branches(ctx: Context, roots: Roots, query: str) -> str:

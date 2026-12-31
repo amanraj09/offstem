@@ -1,6 +1,6 @@
 import pytest
 from mcp import Client
-from mcp.types import Implementation, ListRootsResult, Root
+from mcp.types import ErrorData, Implementation, ListRootsResult, Root
 
 from tangent_mcp.project import open_store
 from tangent_mcp.rules import SERVER_INSTRUCTIONS
@@ -173,3 +173,20 @@ async def test_context_budget(repo, home):
 async def test_agent_receives_the_rules(repo, home):
     async with connect(repo, home) as c:
         assert c.instructions == SERVER_INSTRUCTIONS
+
+
+async def test_switching_back_shows_what_was_recorded(repo, home):
+    async with connect(repo, home) as c:
+        await call(c, "start_branch", title="Caching", short_summary="Redis")
+        await call(c, "add_note", text="TTL matters")
+        await call(c, "close_branch", summary="Compared both.", conclusion="Redis wins.", status="parked")
+        text = await call(c, "switch_branch", branch_id="b1")
+    assert all(part in text for part in ("Compared both.", "Redis wins.", "TTL matters"))
+
+
+async def test_failing_roots_request_falls_back_to_cwd(repo, home):
+    async def roots(_context):
+        return ErrorData(code=-32603, message="no folder open")
+
+    async with connect(repo, home, mode="legacy", list_roots_callback=roots) as c:
+        assert '"repo" (b0, open)' in await call(c, "tangent_status")

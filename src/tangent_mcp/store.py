@@ -46,7 +46,9 @@ SCHEMA = (
         agent TEXT NOT NULL,
         started_at TEXT NOT NULL,
         last_seen_at TEXT NOT NULL,
-        current_branch_id INTEGER NOT NULL REFERENCES branches(id)
+        current_branch_id INTEGER NOT NULL REFERENCES branches(id),
+        -- the branch this session was in when someone deleted it on the map
+        deleted_branch TEXT
     )""",
 )
 
@@ -95,7 +97,13 @@ def _note(row: sqlite3.Row) -> Note:
 
 
 def _session(row: sqlite3.Row) -> Session:
-    return Session(**{**dict(row), "current_branch_id": f"b{row['current_branch_id']}"})
+    return Session(
+        id=row["id"],
+        agent=row["agent"],
+        started_at=row["started_at"],
+        last_seen_at=row["last_seen_at"],
+        current_branch_id=f"b{row['current_branch_id']}",
+    )
 
 
 class Store:
@@ -176,8 +184,28 @@ class Store:
     @staticmethod
     def _move(db: sqlite3.Connection, session_id: str, key: int) -> None:
         db.execute(
-            "UPDATE sessions SET current_branch_id = ? WHERE id = ?", (key, session_id)
+            "UPDATE sessions SET current_branch_id = ?, deleted_branch = NULL WHERE id = ?",
+            (key, session_id),
         )
+
+    def _check_still_there(self, session_id: str) -> None:
+        """Before writing to "the current branch", make sure it's the one the agent
+        means: if its branch was deleted, it now sits on the parent. Say so once."""
+        with self._write() as db:
+            row = db.execute(
+                "SELECT deleted_branch, current_branch_id FROM sessions WHERE id = ?",
+                (session_id,),
+            ).fetchone()
+            deleted = row and row["deleted_branch"]
+            if deleted:
+                db.execute(
+                    "UPDATE sessions SET deleted_branch = NULL WHERE id = ?", (session_id,)
+                )
+        if deleted:
+            raise TangentError(
+                f'Your branch "{deleted}" was deleted on the map. Nothing was saved.'
+                f" You are now on b{row['current_branch_id']}."
+            )
 
     # --- what agents do ---
 
@@ -185,7 +213,8 @@ class Store:
         with self._write() as db:
             now = _now()
             db.execute(
-                "INSERT INTO sessions VALUES (?, ?, ?, ?, 0)"
+                "INSERT INTO sessions (id, agent, started_at, last_seen_at, current_branch_id)"
+                " VALUES (?, ?, ?, ?, 0)"
                 " ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at",
                 (session_id, agent, now, now),
             )
@@ -235,6 +264,8 @@ class Store:
     ) -> Branch:
         if _check_status(status) == "open":
             raise TangentError("Close a branch as concluded or parked.")
+        if branch_id is None:
+            self._check_still_there(session_id)
         with self._write() as db:
             session = self._seen(db, session_id)
             branch = self._get(db, _key(branch_id or session.current_branch_id))
@@ -254,6 +285,8 @@ class Store:
     ) -> Note:
         if not text.strip():
             raise TangentError("A note can't be empty.")
+        if branch_id is None:
+            self._check_still_there(session_id)
         with self._write() as db:
             if session_id == MAP_SESSION:
                 if branch_id is None:
@@ -384,8 +417,9 @@ class Store:
             db.execute(
                 "WITH RECURSIVE gone(id) AS (SELECT ? UNION ALL"
                 " SELECT b.id FROM branches b JOIN gone ON b.parent_id = gone.id)"
-                " UPDATE sessions SET current_branch_id = ?"
-                " WHERE current_branch_id IN gone",
+                " UPDATE sessions SET deleted_branch ="
+                " (SELECT title FROM branches WHERE id = current_branch_id),"
+                " current_branch_id = ? WHERE current_branch_id IN gone",
                 (key, _key(branch.parent_id)),
             )
             db.execute("DELETE FROM branches WHERE id = ?", (key,))

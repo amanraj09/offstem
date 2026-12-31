@@ -187,3 +187,32 @@ def test_concurrent_first_use(tmp_path):
     branches = Store(db, "demo").all_branches()
     assert len({b.id for b in branches}) == len(branches) == 101
     assert [b.id for b in branches if b.parent_id is None] == ["b0"]
+
+
+def test_close_after_map_deletion_does_not_overwrite_the_parent(store):
+    store.start_branch("s1", "Parent", "p")
+    store.update_branch("b1", summary="Parent's own summary")
+    store.start_branch("s1", "Child", "c")
+    store.delete_branch("b2")
+    with pytest.raises(TangentError, match="Child.*deleted.*b1"):
+        store.close_branch("s1", "Child's summary", "c", "concluded")
+    parent = store.get_branch("b1")
+    assert (parent.summary, parent.status) == ("Parent's own summary", "open")
+    # Told once; closing the parent on purpose then works.
+    assert store.close_branch("s1", "s", "c", "concluded").id == "b1"
+
+
+def test_note_after_map_deletion_does_not_land_on_the_parent(store):
+    store.start_branch("s1", "Child", "c")
+    store.delete_branch("b1")
+    with pytest.raises(TangentError, match="deleted"):
+        store.add_note("s1", "about the child")
+    assert store.notes("b0") == []
+    assert store.add_note("s1", "on purpose").branch_id == "b0"
+
+
+def test_moving_on_after_map_deletion_just_works(store):
+    store.start_branch("s1", "A", "a")
+    store.delete_branch("b1")
+    store.start_branch("s1", "B", "b")
+    assert store.close_branch("s1", "s", "c", "concluded").id == "b2"

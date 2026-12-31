@@ -90,3 +90,15 @@ def test_data_dir_is_invisible_to_git(tmp_path):
         capture_output=True, text=True, check=True,
     )
     assert status.stdout == ""
+
+
+def test_dotfiles_repo_in_home_is_not_the_project(home):
+    make_repo(home)
+    notes = home / "notes"
+    notes.mkdir()
+    with pytest.raises(TangentError) as e:
+        resolve_project({}, [], notes, home)
+    assert str(notes) in str(e.value)
+    assert resolve_project({"TANGENT_PROJECT": str(notes)}, [], home, home) == notes
+    (notes / ".tangent").mkdir()
+    assert resolve_project({}, [], notes, home) == notes

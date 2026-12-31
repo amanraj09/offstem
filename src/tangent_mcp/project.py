@@ -19,6 +19,13 @@ def git_top_level(path: Path) -> Path | None:
     return None
 
 
+def project_repo(folder: Path, home: Path) -> Path | None:
+    """The repository to use as the project. A repo of the whole home folder
+    (common for dotfiles) isn't one: every folder in it would share a map."""
+    repo = git_top_level(folder)
+    return None if repo == home.resolve() else repo
+
+
 def _root_folder(roots: Sequence[str]) -> Path | None:
     for uri in roots[:1]:
         parts = urlsplit(uri)
@@ -35,12 +42,12 @@ def resolve_project(
         folder = Path(chosen).expanduser().resolve()
         if not folder.is_dir():
             raise TangentError(f"TANGENT_PROJECT is set to {folder}, which isn't a folder.")
-        return git_top_level(folder) or folder
+        return project_repo(folder, home) or folder
 
     folder = (_root_folder(roots) or cwd).resolve()
-    repo = git_top_level(folder)
+    repo = project_repo(folder, home)
     project = repo or folder
-    if (project / DATA_DIR).is_dir() or (repo and repo != home.resolve()):
+    if (project / DATA_DIR).is_dir() or repo:
         return project
     raise TangentError(
         f"Tangent isn't set up for {project}. Run `tangent init` there, or set"

@@ -152,3 +152,12 @@ def test_outdated_hook_is_replaced(repo):
 def test_commands_do_not_use_the_unregistered_pypi_name():
     assert "uvx tangent-mcp" not in CONFIG_SNIPPETS and '["tangent-mcp"' not in CONFIG_SNIPPETS
     assert CONFIG_SNIPPETS.count("git+https://github.com/amanraj09/tangent") == 3
+
+
+def test_dotfiles_repo_in_home_is_left_alone(tmp_path):
+    (tmp_path / ".git").mkdir()
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    init_project(notes, home=tmp_path)
+    assert (notes / "AGENTS.md").exists() and (notes / ".tangent").is_dir()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".git", "notes"]

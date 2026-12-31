@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from .models import TangentError
-from .project import create_data_dir, git_top_level
+from .project import create_data_dir, project_repo
 from .rules import BRANCH_RULES, HOOK_LINE
 from .source import SOURCE
 
@@ -107,8 +107,10 @@ def _with_hook(path: Path, text: str) -> str:
     return json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
 
 
-def init_project(folder: Path, claude_hook: bool = False) -> list[str]:
-    repo = git_top_level(folder)
+def init_project(
+    folder: Path, claude_hook: bool = False, home: Path | None = None
+) -> list[str]:
+    repo = project_repo(folder, home or Path.home())
     project = repo or folder
 
     # Work out every change first, so a refusal leaves the project untouched.
