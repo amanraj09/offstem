@@ -5,7 +5,8 @@ from pathlib import Path
 
 from .models import TangentError
 from .project import create_data_dir, git_top_level
-from .rules import BRANCH_RULES
+from .rules import BRANCH_RULES, HOOK_LINE
+from .source import SOURCE
 
 START = "<!-- tangent:start -->"
 END = "<!-- tangent:end -->"
@@ -21,22 +22,25 @@ description: Record discussion branches with Tangent
 alwaysApply: true
 ---
 """
-HOOK_COMMAND = "uvx --from tangent-mcp tangent hook"
+# Runs on every message, so it needs neither Python nor the network.
+HOOK_COMMAND = f"echo '{HOOK_LINE}'"
+HOOK_PREFIX = "echo 'Tangent: "
 CLAUDE_SETTINGS = ".claude/settings.local.json"
 
-CONFIG_SNIPPETS = """\
+CONFIG_SNIPPETS = f"""\
 Connect your agent (once; it then works in every project):
 
 Claude Code
-  claude mcp add --scope user tangent -- uvx tangent-mcp serve
+  claude mcp add --scope user tangent -- uvx --from {SOURCE} tangent serve
 
 Cursor (~/.cursor/mcp.json) and Windsurf (~/.codeium/windsurf/mcp_config.json)
-  {"mcpServers": {"tangent": {"command": "uvx", "args": ["tangent-mcp", "serve"]}}}
+  {{"mcpServers": {{"tangent": {{"command": "uvx",
+    "args": ["--from", "{SOURCE}", "tangent", "serve"]}}}}}}
 
 Codex (~/.codex/config.toml)
   [mcp_servers.tangent]
   command = "uvx"
-  args = ["tangent-mcp", "serve"]
+  args = ["--from", "{SOURCE}", "tangent", "serve"]
 
 If an agent records to the wrong folder, set TANGENT_PROJECT to your project's
 folder in that agent's MCP config."""
@@ -87,9 +91,19 @@ def _with_hook(path: Path, text: str) -> str:
     groups = hooks.setdefault("UserPromptSubmit", [])
     if not isinstance(groups, list):
         raise problem
-    if HOOK_COMMAND in json.dumps(groups):
+    ours = [
+        hook
+        for group in groups
+        if isinstance(group, dict) and isinstance(group.get("hooks"), list)
+        for hook in group["hooks"]
+        if isinstance(hook, dict) and str(hook.get("command")).startswith(HOOK_PREFIX)
+    ]
+    if any(hook["command"] == HOOK_COMMAND for hook in ours):
         return text
-    groups.append({"hooks": [{"type": "command", "command": HOOK_COMMAND}]})
+    if ours:
+        ours[0]["command"] = HOOK_COMMAND
+    else:
+        groups.append({"hooks": [{"type": "command", "command": HOOK_COMMAND}]})
     return json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
 
 

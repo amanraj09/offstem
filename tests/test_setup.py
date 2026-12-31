@@ -1,9 +1,11 @@
 import json
+import subprocess
 
 import pytest
 
 from tangent_mcp.models import TangentError
-from tangent_mcp.setup import init_project
+from tangent_mcp.rules import HOOK_LINE
+from tangent_mcp.setup import CONFIG_SNIPPETS, init_project
 
 START, END = "<!-- tangent:start -->", "<!-- tangent:end -->"
 
@@ -110,7 +112,7 @@ def test_hook_merges_with_existing_settings(repo):
     init_project(repo, claude_hook=True)
     settings = json.loads((repo / ".claude/settings.local.json").read_text())
     assert settings["model"] == "opus" and settings["hooks"]["Stop"] == [mine]
-    assert hook_commands(repo) == ["echo mine", "uvx --from tangent-mcp tangent hook"]
+    assert hook_commands(repo)[0] == "echo mine" and len(hook_commands(repo)) == 2
     assert ".claude/settings.local.json" in (repo / ".gitignore").read_text().splitlines()
 
 
@@ -127,3 +129,26 @@ def test_invalid_settings_json_refused_and_nothing_written(repo, bad):
 def test_hook_is_opt_in(repo):
     init_project(repo)
     assert not (repo / ".claude").exists()
+
+
+def test_hook_command_prints_the_reminder_without_tangent_installed(repo):
+    init_project(repo, claude_hook=True)
+    result = subprocess.run(
+        ["/bin/sh", "-c", hook_commands(repo)[0]], env={}, capture_output=True, text=True
+    )
+    assert result.stdout == HOOK_LINE + "\n"
+
+
+def test_outdated_hook_is_replaced(repo):
+    (repo / ".claude").mkdir()
+    old = {"hooks": [{"type": "command", "command": "echo 'Tangent: old wording'"}]}
+    (repo / ".claude/settings.local.json").write_text(
+        json.dumps({"hooks": {"UserPromptSubmit": [old]}})
+    )
+    init_project(repo, claude_hook=True)
+    assert len(hook_commands(repo)) == 1 and "old wording" not in hook_commands(repo)[0]
+
+
+def test_commands_do_not_use_the_unregistered_pypi_name():
+    assert "uvx tangent-mcp" not in CONFIG_SNIPPETS and '["tangent-mcp"' not in CONFIG_SNIPPETS
+    assert CONFIG_SNIPPETS.count("git+https://github.com/amanraj09/tangent") == 3

@@ -60,7 +60,7 @@ def test_ui_without_streamlit(repo, capsys, monkeypatch, missing):
     open_store(repo)
     monkeypatch.setattr(cli, "find_spec", lambda name: None if name == missing else object())
     assert cli.main(["ui"]) == 1
-    assert "uvx --from 'tangent-mcp[ui]' tangent ui" in capsys.readouterr().err
+    assert "uvx --from 'tangent-mcp[ui] @ git+https://github.com/amanraj09/tangent' tangent ui" in capsys.readouterr().err
 
 
 def test_ui_command_is_local_and_private(repo, tmp_path, monkeypatch):

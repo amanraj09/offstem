@@ -8,8 +8,7 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from .models import TangentError
-
-UI_COMMAND = "uvx --from 'tangent-mcp[ui]' tangent ui"
+from .source import UI_COMMAND
 
 
 def _serve(_args: argparse.Namespace) -> int:
