@@ -8,7 +8,7 @@ from ..render import cut
 
 STATUS_STYLE: dict[str, tuple[str, str]] = {
     "open": ("○", "#2563eb"),
-    "parked": ("⏸", "#d97706"),
+    "parked": ("⏸\ufe0e", "#d97706"),  # \ufe0e: a plain symbol, not an emoji
     "concluded": ("✓", "#16a34a"),
 }
 TEXT_LENGTH = 80

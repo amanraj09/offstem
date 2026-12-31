@@ -1,3 +1,4 @@
+import html
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -64,7 +65,7 @@ def test_current_card_says_you_are_here():
 def test_label_has_status_and_escapes_html():
     tree = [make("b0", None), make("b1", "b0", "<b>x</b>", short_summary="y" * 300, status="parked")]
     label = build_nodes(tree, "b0")[0].label
-    assert "<b>x</b>" not in label and "⏸ parked" in label and "y" * 81 not in label
+    assert "<b>x</b>" not in label and "⏸\ufe0e parked" in label and "y" * 81 not in label
 
 
 def test_status_colors_differ():
@@ -75,7 +76,7 @@ def test_status_colors_differ():
 
 def test_badge_text():
     assert [badge_text(s) for s in ("open", "parked", "concluded")] == [
-        "○ open", "⏸ parked", "✓ concluded",
+        "○ open", "⏸\ufe0e parked", "✓ concluded",
     ]
 
 
@@ -140,51 +141,90 @@ def ok(at):
 
 
 def shown(at):
-    return "\n".join(str(e.value) for kind in (at.markdown, at.caption, at.text, at.warning, at.info)
-                     for e in kind)
+    kinds = (at.markdown, at.caption, at.text, at.warning, at.info, at.success, at.error,
+             at.subheader)
+    # Escaped agent text (e.g. "&#46;") shows as plain characters in the browser.
+    return html.unescape("\n".join(str(e.value) for kind in kinds for e in kind))
 
 
 def button(at, label):
     return next(b for b in at.button if label in b.label)
 
 
+def row(at, title):
+    return next(b for b in at.button if (b.key or "").startswith("list-") and title in b.label)
+
+
 def field(at, label):
     return next(w for w in [*at.text_input, *at.text_area, *at.selectbox] if w.label == label)
 
 
+def has_field(at, label):
+    return any(w.label == label for w in [*at.text_input, *at.text_area, *at.selectbox])
+
+
 def open_branch(at, title):
-    return ok(button(at, title).click().run())
+    return ok(row(at, title).click().run())
 
 
-def test_lists_branches_and_opens_detail(page):
-    labels = [b.label for b in page.button]
-    assert any("Storage" in label and "● current" in label for label in labels)
+def edit(at):
+    return ok(button(at, "Edit").click().run())
+
+
+def test_summary_bar_counts_and_now(page):
+    text = shown(page)
+    assert "1 open" in text and "1 concluded" in text and "0 parked" in text
+    assert button(page, "Now:").label == "📍 Now: Storage"
+
+
+def test_list_marks_current_and_status(page):
+    assert "📍" in row(page, "Storage").label and "○ open" in row(page, "Storage").label
+    assert "✓ concluded" in row(page, "Option SQLite").label
+    assert not [b for b in page.button if (b.key or "") == "list-b0"]
+
+
+def test_reading_view_is_read_only_until_edit(page):
     open_branch(page, "Option SQLite")
+    assert not has_field(page, "Conclusion") and not has_field(page, "Title")
+    text = shown(page)
+    assert "Chose SQLite." in text and "Compared." in text
+    assert "WAL handles several writers" in text and "cursor" in text
+    edit(page)
     assert field(page, "Conclusion").value == "Chose SQLite."
     assert field(page, "Status").value == "concluded"
-    assert "WAL handles several writers" in shown(page) and "cursor" in shown(page)
 
 
 def test_edit_status(page, store):
     open_branch(page, "Option SQLite")
+    edit(page)
     field(page, "Status").set_value("parked")
     ok(button(page, "Save").click().run())
     assert store.get_branch("b2").status == "parked"
-    assert field(page, "Status").value == "parked"
+    assert not has_field(page, "Status") and "⏸\ufe0e parked" in shown(page)
+
+
+def test_cancel_discards(page, store):
+    open_branch(page, "Storage")
+    edit(page)
+    field(page, "Title").set_value("Changed")
+    ok(button(page, "Cancel").click().run())
+    assert store.get_branch("b1").title == "Storage" and not has_field(page, "Title")
 
 
 def test_save_keeps_agents_concurrent_edit(page, store):
     open_branch(page, "Storage")
+    edit(page)
     store.update_branch("b1", conclusion="From the agent")
     field(page, "Title").set_value("Data storage")
     ok(button(page, "Save").click().run())
     saved = store.get_branch("b1")
     assert (saved.title, saved.conclusion) == ("Data storage", "From the agent")
-    assert field(page, "Conclusion").value == "From the agent"
+    assert "From the agent" in shown(page)
 
 
 def test_blank_title_is_explained(page, store):
     open_branch(page, "Storage")
+    edit(page)
     field(page, "Title").set_value(" ")
     ok(button(page, "Save").click().run())
     assert store.get_branch("b1").title == "Storage"
@@ -202,17 +242,80 @@ def test_add_and_delete_note(page, store):
 
 def test_delete_with_children_needs_confirmation(page, store):
     open_branch(page, "Storage")
+    edit(page)
     ok(button(page, "Delete branch").click().run())
     assert len(store.all_branches()) == 3
     assert "2 branches" in shown(page)
     ok(button(page, "Yes, delete").click().run())
     assert [b.id for b in store.all_branches()] == ["b0"]
+    assert "No branches yet" in shown(page)
 
 
 def test_root_has_no_status_or_delete(page):
-    open_branch(page, "repo")
-    assert not [w for w in page.selectbox if w.label == "Status"]
+    ok(button(page, "📁 repo").click().run())
+    edit(page)
+    assert has_field(page, "Title") and not has_field(page, "Status")
     assert not [b for b in page.button if "Delete branch" in b.label]
+
+
+def test_project_notes_are_reachable(page, store):
+    store.add_note("map", "Project-wide idea", branch_id="b0")
+    ok(button(page, "📁 repo").click().run())
+    assert "Project-wide idea" in shown(page)
+
+
+def test_link_to_child(page):
+    open_branch(page, "Storage")
+    ok(button(page, "Child: Option SQLite").click().run())
+    assert "Chose SQLite." in shown(page)
+
+
+def test_filter_keeps_open_panel(page):
+    open_branch(page, "Storage")
+    page.session_state["show"] = "Concluded"
+    ok(page.run())
+    assert row(page, "Storage").disabled and not row(page, "Option SQLite").disabled
+    assert "Where data lives" in shown(page)
+
+
+def test_now_works_when_filtered_out(page):
+    page.session_state["show"] = "Parked"
+    ok(page.run())
+    assert "No branches match." in shown(page)
+    ok(button(page, "Now:").click().run())
+    assert "Where data lives" in shown(page)
+
+
+def test_search_with_no_matches(page):
+    page.session_state["search"] = "kafka"
+    ok(page.run())
+    assert "No branches match." in shown(page)
+    ok(button(page, "Clear filters").click().run())
+    assert row(page, "Storage") and page.session_state["search"] == ""
+
+
+def test_search_finds_branch(page):
+    page.session_state["search"] = "sqlite"
+    ok(page.run())
+    assert not row(page, "Option SQLite").disabled and row(page, "Storage").disabled
+
+
+def test_reading_view_escapes_agent_text(page, store):
+    store.update_branch("b1", title="<img src=x> **loud**")
+    store.add_note("s1", "**bold** <b>x</b>", branch_id="b1")
+    ok(page.run())
+    open_branch(page, "img")
+    rendered = [str(e.value) for kind in (page.markdown, page.caption, page.subheader) for e in kind]
+    rendered += [b.label for b in page.button]
+    assert not [r for r in rendered if "<img" in r or "<b>" in r or "**bold**" in r or "**loud" in r]
+
+
+def test_opening_another_branch_leaves_edit_mode(page, store):
+    open_branch(page, "Storage")
+    edit(page)
+    field(page, "Title").set_value("Half typed")
+    open_branch(page, "Option SQLite")
+    assert not has_field(page, "Title") and store.get_branch("b1").title == "Storage"
 
 
 def test_branch_deleted_elsewhere_is_handled(page, store):
@@ -220,11 +323,12 @@ def test_branch_deleted_elsewhere_is_handled(page, store):
     store.delete_branch("b2")
     ok(page.run())
     assert "no longer exists" in shown(page)
-    assert not [b for b in page.button if "Save" in b.label]
+    assert not [b for b in page.button if "Edit" in b.label]
 
 
 def test_save_after_deleted_elsewhere_is_handled(page, store):
     open_branch(page, "Option SQLite")
+    edit(page)
     store.delete_branch("b2")
     field(page, "Title").set_value("X")
     ok(button(page, "Save").click().run())

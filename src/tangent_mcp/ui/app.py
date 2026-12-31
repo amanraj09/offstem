@@ -8,19 +8,33 @@ import streamlit as st
 from tangent_mcp.models import Branch, TangentError
 from tangent_mcp.project import open_store
 from tangent_mcp.store import MAP_SESSION
-from tangent_mcp.ui.tree import MapNode, build_nodes, changed_fields, plain, subtree_size
+from tangent_mcp.ui.tree import (
+    MapNode,
+    badge_text,
+    build_nodes,
+    changed_fields,
+    counts,
+    plain,
+    subtree_size,
+)
 
 REFRESH_SECONDS = 3
 STATUSES = ["open", "concluded", "parked"]
 FIELDS = ("title", "short_summary", "summary", "conclusion", "status")
+SHOW = ["All", "Open", "Parked", "Concluded"]
+BADGE_COLORS = {"open": "blue", "parked": "orange", "concluded": "green"}
 
 project = Path(sys.argv[1])
 st.set_page_config(page_title=f"Tangent · {project.name}", page_icon="🌿", layout="wide")
 store = open_store(project)
 state = st.session_state
-state.setdefault("opened", None)  # the Branch as it was when the user opened it
+state.setdefault("opened", None)  # the Branch as it was when the user opened or began editing it
 state.setdefault("version", 0)  # new widget keys each time a branch is (re)opened
 state.setdefault("confirm_delete", None)
+state.setdefault("editing", False)
+state.setdefault("show", "All")
+state.setdefault("search", "")
+state.setdefault("view", "Map")
 
 
 def open_branch(branch_id: str | None) -> None:
@@ -30,6 +44,57 @@ def open_branch(branch_id: str | None) -> None:
         state.opened = None
     state.version += 1
     state.confirm_delete = None
+    state.editing = False
+
+
+def go(branch_id: str) -> None:
+    open_branch(branch_id)
+    st.rerun()
+
+
+def clear_filters() -> None:
+    state.show, state.search = "All", ""
+
+
+def status_filter() -> str | None:
+    show = state.show or "All"
+    return None if show == "All" else show.lower()
+
+
+def when(timestamp: str) -> str:
+    return f"{timestamp[:16].replace('T', ' ')} UTC"
+
+
+# --- top of the page ---
+
+
+@st.fragment(run_every=REFRESH_SECONDS)
+def summary_bar() -> None:
+    branches = store.all_branches()
+    active = store.get_branch(store.active_branch_id())
+    with st.container(border=True, horizontal=True, vertical_alignment="center", gap="medium"):
+        if st.button(f"📁 {plain(project.name)}", type="tertiary", help="Project notes"):
+            go("b0")
+        totals = counts(branches)
+        for status in ("open", "parked", "concluded"):
+            st.badge(
+                f"{totals[status]} {status}",
+                icon=None,
+                color=BADGE_COLORS[status],
+            )
+        now = "no branch yet" if active.parent_id is None else plain(active.title)
+        if st.button(f"📍 Now: {now}", disabled=active.parent_id is None):
+            go(active.id)
+
+
+def controls() -> None:
+    with st.container(horizontal=True, vertical_alignment="bottom", gap="medium"):
+        st.segmented_control("Show", SHOW, key="show")
+        st.text_input("Search", key="search", placeholder="Find a branch", width=260)
+        st.segmented_control("View", ["Map", "List"], key="view")
+
+
+# --- the tree ---
 
 
 def draw_map(nodes: list[MapNode]) -> str | None:
@@ -41,70 +106,169 @@ def draw_map(nodes: list[MapNode]) -> str | None:
 
     # A new state resets pan, zoom and selection, so only make one on a change.
     if state.get("drawn") != nodes:
+        if [n.id for n in state.get("drawn") or []] != [n.id for n in nodes]:
+            # Different cards (a filter, a search, a new branch): a fresh map,
+            # fitted to them. Same cards with new text keep the user's view.
+            state.map_key = state.get("map_key", 0) + 1
         state.drawn = nodes
+        # An invisible hub joins the top-level branches, so they're laid out as
+        # one tree side by side instead of as separate trees scattered around.
+        hub = StreamlitFlowNode(
+            id="hub", pos=(0, 0), data={"content": ""}, node_type="input",
+            draggable=False, selectable=False,
+            style={"width": "1px", "height": "1px", "opacity": 0, "padding": 0, "border": "none"},
+        )
         state.flow = StreamlitFlowState(
-            nodes=[
+            nodes=[hub, *[
                 StreamlitFlowNode(
                     id=n.id,
                     pos=(0, 0),
                     data={"content": n.label},
-                    node_type="input" if n.parent_id is None else "default",
+                    node_type="default",
                     draggable=False,
                     style={
-                        "width": "220px",
+                        "width": "230px",
+                        "padding": "10px 12px",
+                        "fontSize": "14px",
+                        "textAlign": "left",
                         "color": "#111827",
                         "background": "#ffffff",
-                        "border": f"{5 if n.is_current else 2}px solid {n.color}",
+                        "borderRadius": "10px",
+                        "border": f"{4 if n.is_current else 2}px solid {n.color}",
+                        "boxShadow": "0 1px 3px rgba(15, 23, 42, 0.08)",
+                        "opacity": 0.45 if n.dimmed else 1,
                     },
                 )
                 for n in nodes
-            ],
+            ]],
             edges=[
-                StreamlitFlowEdge(id=f"{n.parent_id}-{n.id}", source=n.parent_id, target=n.id)
+                StreamlitFlowEdge(
+                    id=f"{n.parent_id or 'hub'}-{n.id}",
+                    source=n.parent_id or "hub",
+                    target=n.id,
+                    style={} if n.parent_id else {"opacity": 0},
+                )
                 for n in nodes
-                if n.parent_id
             ],
         )
     before = state.flow.timestamp
     state.flow = streamlit_flow(
-        "map",
+        f"map-{state.map_key}",
         state.flow,
-        height=650,
+        height=540,
         fit_view=True,
-        layout=TreeLayout("down"),
+        layout=TreeLayout("down", node_node_spacing=24),
         get_node_on_click=True,
-        min_zoom=0.1,
+        min_zoom=0.8,
+        hide_watermark=True,
     )
-    return state.flow.selected_id if state.flow.timestamp != before else None
+    clicked = state.flow.selected_id if state.flow.timestamp != before else None
+    return None if clicked == "hub" else clicked
 
 
 def draw_list(nodes: list[MapNode]) -> str | None:
     clicked = None
     for n in nodes:
-        label = n.label.replace("\n\n", " · ") + (" · ● current" if n.is_current else "")
+        label = n.label.replace("📍 you are here", "📍").replace("\n\n", " · ")
         # Indent with a column; cap it so deep trees stay readable.
         indent = min(n.depth, 8) * 0.05
         slot = st.columns([indent, 1 - indent])[1] if indent else st
-        if slot.button(label, key=f"list-{n.id}"):
+        if slot.button(label, key=f"list-{n.id}", disabled=n.dimmed, type="tertiary"):
             clicked = n.id
     return clicked
 
 
 @st.fragment(run_every=REFRESH_SECONDS)
 def tree() -> None:
-    nodes = build_nodes(store.all_branches(), store.active_branch_id())
-    if len(nodes) == 1:
+    branches = store.all_branches()
+    if len(branches) == 1:
         st.info("No branches yet. They appear here as you talk with a connected agent.")
+        return
+    nodes = build_nodes(branches, store.active_branch_id(), status_filter(), state.search)
+    if not nodes:
+        st.info("No branches match.")
+        st.button("Clear filters", on_click=clear_filters)
+        return
     clicked = draw_map(nodes) if state.view == "Map" else draw_list(nodes)
     if clicked:
-        open_branch(clicked)
-        st.rerun()
+        go(clicked)
 
 
-def edit_form(opened: Branch) -> None:
+# --- the panel ---
+
+
+def reading_view(branch: Branch) -> None:
+    is_root = branch.parent_id is None
+    with st.container(border=True):
+        st.subheader(plain(branch.title))
+        if is_root:
+            st.caption("The project itself: notes an agent left outside any branch.")
+        else:
+            with st.container(horizontal=True, gap="small"):
+                st.badge(badge_text(branch.status), color=BADGE_COLORS[branch.status])
+                if branch.id == store.active_branch_id():
+                    st.badge("📍 you are here", color="gray")
+            st.caption(
+                f"{branch.id} · started by {plain(branch.created_by_agent)},"
+                f" {when(branch.created_at)}"
+            )
+        if branch.short_summary:
+            st.markdown(plain(branch.short_summary))
+        if branch.conclusion:
+            st.success(plain(branch.conclusion), icon="✅")
+        elif not is_root:
+            st.caption("No conclusion yet.")
+        if branch.summary:
+            st.markdown("**Summary**")
+            st.markdown(plain(branch.summary))
+        if st.button("✏️ Edit"):
+            state.opened = branch
+            state.version += 1
+            state.editing = True
+            st.rerun()
+    notes_section(branch)
+    if branch.parent_id and branch.parent_id != "b0":
+        link("Parent", store.get_branch(branch.parent_id))
+    for child in store.children(branch.id):
+        link("Child", child)
+
+
+def link(label: str, branch: Branch) -> None:
+    text = f"{label}: {plain(branch.title)} · {badge_text(branch.status)}"
+    if st.button(text, key=f"link-{branch.id}", type="tertiary"):
+        go(branch.id)
+
+
+def notes_section(branch: Branch) -> None:
+    notes = store.notes(branch.id)
+    st.markdown(f"**Notes** ({len(notes)})")
+    for note in notes:
+        with st.container(border=True):
+            st.text(note.text)
+            caption, action = st.columns([3, 1], vertical_alignment="center")
+            caption.caption(f"{plain(note.agent)}, {when(note.created_at)}")
+            if action.button("Delete note", key=f"note-{note.id}", type="tertiary"):
+                store.delete_note(note.id)
+                st.rerun()
+    with st.form(f"add-note-{branch.id}", clear_on_submit=True, border=False):
+        text = st.text_area("Add a note", height=68, placeholder="Something worth keeping")
+        if st.form_submit_button("Add note"):
+            try:
+                store.add_note(MAP_SESSION, text, branch.id)
+            except TangentError as e:
+                st.error(str(e))
+            else:
+                st.rerun()
+
+
+def edit_form(opened: Branch, current: Branch) -> None:
     key = f"{opened.id}-{state.version}"
     is_root = opened.parent_id is None
+    if changed_fields(opened, {name: getattr(current, name) for name in FIELDS}):
+        st.info("An agent updated this branch while you were editing. Saving keeps"
+                " their changes to fields you didn't touch.")
     with st.form(f"edit-{key}"):
+        st.subheader(f"Edit: {plain(opened.title)}")
         edited = {
             "title": st.text_input("Title", opened.title, key=f"title-{key}"),
             "short_summary": st.text_input(
@@ -117,45 +281,27 @@ def edit_form(opened: Branch) -> None:
             edited["status"] = st.selectbox(
                 "Status", STATUSES, STATUSES.index(opened.status), key=f"status-{key}"
             )
-        if st.form_submit_button("Save", type="primary"):
+        save, cancel = st.columns(2)
+        if save.form_submit_button("Save", type="primary", width="stretch"):
             try:
                 # Only what the user changed: an agent may have edited the rest.
                 store.update_branch(opened.id, **changed_fields(opened, edited))
             except TangentError as e:
                 st.error(str(e))
             else:
-                open_branch(opened.id)
-                st.rerun()
-
-
-def notes_section(branch: Branch) -> None:
-    st.subheader("Notes")
-    for note in store.notes(branch.id):
-        text, action = st.columns([5, 1])
-        text.text(note.text)
-        text.caption(f"{plain(note.agent)}, {when(note.created_at)}")
-        if action.button("Delete note", key=f"note-{note.id}"):
-            store.delete_note(note.id)
-            st.rerun()
-    with st.form(f"add-note-{branch.id}", clear_on_submit=True):
-        text = st.text_area("Add a note")
-        if st.form_submit_button("Add note"):
-            try:
-                store.add_note(MAP_SESSION, text, branch.id)
-            except TangentError as e:
-                st.error(str(e))
-            else:
-                st.rerun()
+                go(opened.id)
+        if cancel.form_submit_button("Cancel", width="stretch"):
+            go(opened.id)
+    delete_section(opened)
 
 
 def delete_section(branch: Branch) -> None:
     if branch.parent_id is None:
         return
-    st.divider()
     size = subtree_size(store.all_branches(), branch.id)
     confirmed = False
     if state.confirm_delete != branch.id:
-        if st.button("Delete branch"):
+        if st.button("Delete branch", icon="🗑️", type="tertiary"):
             if size == 1:
                 confirmed = True
             else:
@@ -163,8 +309,9 @@ def delete_section(branch: Branch) -> None:
                 st.rerun()
     else:
         st.warning(f"This deletes {size} branches: this one and everything under it.")
-        confirmed = st.button("Yes, delete", type="primary")
-        if st.button("Cancel"):
+        yes, no = st.columns(2)
+        confirmed = yes.button("Yes, delete", type="primary", width="stretch")
+        if no.button("Cancel", key="cancel-delete", width="stretch"):
             state.confirm_delete = None
             st.rerun()
     if confirmed:
@@ -173,20 +320,10 @@ def delete_section(branch: Branch) -> None:
         st.rerun()
 
 
-def when(timestamp: str) -> str:
-    return f"{timestamp[:16].replace('T', ' ')} UTC"
-
-
-def link(label: str, branch: Branch) -> None:
-    if st.button(f"{label}: {plain(branch.title)}", key=f"link-{branch.id}"):
-        open_branch(branch.id)
-        st.rerun()
-
-
-def detail() -> None:
+def panel() -> None:
     opened: Branch | None = state.opened
     if opened is None:
-        st.caption("Click a branch to see its details.")
+        st.caption("Click a branch to see what was discussed and decided.")
         return
     try:
         branch = store.get_branch(opened.id)
@@ -194,27 +331,16 @@ def detail() -> None:
         open_branch(None)
         st.warning("That branch no longer exists.")
         return
-    st.caption(
-        f"{branch.id} · started by {plain(branch.created_by_agent)}, {when(branch.created_at)}"
-    )
-    if changed_fields(opened, {name: getattr(branch, name) for name in FIELDS}):
-        st.info("An agent updated this branch after you opened it.")
-        if st.button("Show the latest"):
-            open_branch(branch.id)
-            st.rerun()
-    edit_form(opened)
-    notes_section(branch)
-    if branch.parent_id:
-        link("Parent", store.get_branch(branch.parent_id))
-    for child in store.children(branch.id):
-        link("Child", child)
-    delete_section(branch)
+    if state.editing:
+        edit_form(opened, branch)
+    else:
+        reading_view(branch)
 
 
-st.title(f"Tangent · {plain(project.name)}")
-left, right = st.columns([3, 2])
+summary_bar()
+controls()
+left, right = st.columns([3, 2], gap="large")
 with left:
-    st.radio("View", ["Map", "List"], key="view", horizontal=True)
     tree()
 with right:
-    detail()
+    panel()
