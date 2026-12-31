@@ -1,7 +1,14 @@
 from dataclasses import replace
 
 from tangent_mcp.models import Branch, Note
-from tangent_mcp.render import branch_line, detail_text, footer, matches_text, status_text
+from tangent_mcp.render import (
+    branch_line,
+    detail_text,
+    footer,
+    matches_text,
+    others_text,
+    status_text,
+)
 
 b7 = Branch(
     id="b7", parent_id="b2", title="Caching", short_summary="Redis or in-memory",
@@ -21,7 +28,14 @@ def test_branch_line_without_summary():
 
 
 def test_footer():
-    assert footer(b7) == 'Tangent · current: "Caching" (b7, parked)'
+    assert footer("repo", b7) == 'Tangent · repo · current: "Caching" (b7, parked)'
+
+
+def test_others_text():
+    assert others_text([]) == ""
+    assert others_text(["web", "api"]) == (
+        "Other projects (pass project to record there): web, api"
+    )
 
 
 def test_long_short_summary_is_cut():

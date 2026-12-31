@@ -1,4 +1,4 @@
-"""The MCP server: seven tools over the project's store."""
+"""The MCP server: seven tools over the stores of the user's projects."""
 
 import warnings
 from collections.abc import Callable, Mapping
@@ -13,9 +13,19 @@ from mcp.types import ListRootsResult
 
 from .models import Branch, TangentError
 from .project import open_store, resolve_project
-from .render import branch_line, detail_text, footer, matches_text, status_text
+from .registry import is_usable, load, names, register
+from .render import (
+    branch_line,
+    detail_text,
+    footer,
+    matches_text,
+    others_text,
+    status_text,
+)
 from .rules import SERVER_INSTRUCTIONS
 from .store import Store
+
+OTHER_PROJECTS = 10
 
 
 def details(store: Store, branch: Branch) -> str:
@@ -27,13 +37,14 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
     """One server process is one agent session."""
     server = MCPServer("tangent", instructions=SERVER_INSTRUCTIONS, log_level="WARNING")
     session_id = uuid4().hex
-    project: Path | None = None
+    own: Path | None = None  # the chat's own project, found from its folder
+    active: Path | None = None  # where calls without `project` go
 
     async def workspace_roots(ctx: Context) -> ListRootsResult | ListRoots:
         # Asking a client that doesn't support roots fails the whole tool call.
         capabilities = ctx.client_capabilities
         supported = capabilities is not None and capabilities.roots is not None
-        if supported and project is None and not env.get("TANGENT_PROJECT"):
+        if supported and own is None and not env.get("TANGENT_PROJECT"):
             if not ctx.session.can_send_request:
                 return ListRoots()  # 2026 protocol: the SDK asks as part of this call
             # Older protocol: ask directly, so that a client that answers with an
@@ -48,43 +59,79 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
 
     Roots = Annotated[ListRootsResult, Resolve(workspace_roots)]
 
-    def run(ctx: Context, roots: ListRootsResult, action: Callable[[Store], str]) -> str:
-        nonlocal project
+    def known() -> dict[str, Path]:
+        return names([folder for folder in load(home) if is_usable(folder)])
+
+    def name_of(folder: Path) -> str:
+        return next((n for n, f in known().items() if f == folder), folder.name)
+
+    def choose(roots: ListRootsResult, name: str | None) -> Path:
+        nonlocal own, active
+        if name is not None:
+            projects = known()
+            if name not in projects:
+                listed = ", ".join(projects) or "none"
+                raise TangentError(f'No set-up project is named "{name}". Known: {listed}.')
+            active = projects[name]
+        if active is None:
+            if own is None:
+                uris = [str(root.uri) for root in roots.roots]
+                own = resolve_project(env, uris, cwd, home).resolve()
+            active = own
+        return active
+
+    def run(
+        ctx: Context, roots: ListRootsResult, name: str | None, action: Callable[[Store], str]
+    ) -> str:
         client = ctx.session.client_params
         agent = client.client_info.name if client else "unknown"
         try:
-            if project is None:
-                uris = [str(root.uri) for root in roots.roots]
-                project = resolve_project(env, uris, cwd, home)
-            store = open_store(project)
+            folder = choose(roots, name)
+            store = open_store(folder)
+            register(home, folder)
             store.ensure_session(session_id, agent)
             text = action(store)
-            return f"{text}\n\n{footer(store.current_branch(session_id))}"
+            return f"{text}\n\n{footer(name_of(folder), store.current_branch(session_id))}"
         except TangentError as e:
             raise ToolError(str(e)) from e
 
+    def status(store: Store) -> str:
+        text = status_text(store.current_branch(session_id), store.unfinished())
+        others = [(open_store(f).last_activity(), n) for n, f in known().items() if f != active]
+        recent = [n for _, n in sorted(others, reverse=True)[:OTHER_PROJECTS]]
+        return "\n\n".join(part for part in (text, others_text(recent)) if part)
+
+    Project = str | None
+
     @server.tool(structured_output=False)
-    def tangent_status(ctx: Context, roots: Roots) -> str:
+    def tangent_status(ctx: Context, roots: Roots, project: Project = None) -> str:
         """Show the current branch and the project's open and parked branches."""
-        return run(ctx, roots, lambda s: status_text(s.current_branch(session_id), s.unfinished()))
+        return run(ctx, roots, project, status)
 
     @server.tool(structured_output=False)
     def start_branch(
-        ctx: Context, roots: Roots, title: str, short_summary: str, parent_id: str | None = None
+        ctx: Context,
+        roots: Roots,
+        title: str,
+        short_summary: str,
+        parent_id: str | None = None,
+        project: Project = None,
     ) -> str:
         """Start a branch and make it current. It goes under the current branch unless parent_id is given."""
         return run(
-            ctx, roots,
+            ctx, roots, project,
             lambda s: "Started " + branch_line(
                 s.start_branch(session_id, title, short_summary, parent_id)
             ),
         )
 
     @server.tool(structured_output=False)
-    def switch_branch(ctx: Context, roots: Roots, branch_id: str) -> str:
+    def switch_branch(
+        ctx: Context, roots: Roots, branch_id: str, project: Project = None
+    ) -> str:
         """Return to an existing branch and show what it recorded. Reopens it if it was closed."""
         return run(
-            ctx, roots,
+            ctx, roots, project,
             lambda s: "Switched to " + details(s, s.switch_branch(session_id, branch_id)),
         )
 
@@ -96,31 +143,42 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
         conclusion: str,
         status: Literal["concluded", "parked"],
         branch_id: str | None = None,
+        project: Project = None,
     ) -> str:
         """Save a branch's summary and conclusion and close it. Defaults to the current branch, then moves to its parent."""
         return run(
-            ctx, roots,
+            ctx, roots, project,
             lambda s: "Closed " + branch_line(
                 s.close_branch(session_id, summary, conclusion, status, branch_id)
             ),
         )
 
     @server.tool(structured_output=False)
-    def add_note(ctx: Context, roots: Roots, text: str, branch_id: str | None = None) -> str:
+    def add_note(
+        ctx: Context,
+        roots: Roots,
+        text: str,
+        branch_id: str | None = None,
+        project: Project = None,
+    ) -> str:
         """Add a finding, or an option not explored, to the current branch or to branch_id."""
         return run(
-            ctx, roots,
+            ctx, roots, project,
             lambda s: f"Noted on {s.add_note(session_id, text, branch_id).branch_id}.",
         )
 
     @server.tool(structured_output=False)
-    def get_branch(ctx: Context, roots: Roots, branch_id: str) -> str:
+    def get_branch(
+        ctx: Context, roots: Roots, branch_id: str, project: Project = None
+    ) -> str:
         """Show everything recorded about a branch."""
-        return run(ctx, roots, lambda s: details(s, s.get_branch(branch_id)))
+        return run(ctx, roots, project, lambda s: details(s, s.get_branch(branch_id)))
 
     @server.tool(structured_output=False)
-    def find_branches(ctx: Context, roots: Roots, query: str) -> str:
+    def find_branches(
+        ctx: Context, roots: Roots, query: str, project: Project = None
+    ) -> str:
         """Search all branches, including concluded ones, by title, summary and notes."""
-        return run(ctx, roots, lambda s: matches_text(query, s.find(query)))
+        return run(ctx, roots, project, lambda s: matches_text(query, s.find(query)))
 
     return server

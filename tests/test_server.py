@@ -3,6 +3,7 @@ from mcp import Client
 from mcp.types import ErrorData, Implementation, ListRootsResult, Root
 
 from tangent_mcp.project import open_store
+from tangent_mcp.registry import load, register
 from tangent_mcp.rules import SERVER_INSTRUCTIONS
 from tangent_mcp.server import build_server
 
@@ -50,7 +51,7 @@ async def call(client, tool, **args):
 async def test_start_branch_footer(repo, home):
     async with connect(repo, home) as c:
         text = await call(c, "start_branch", title="Caching", short_summary="Redis or memory")
-    assert text.endswith('\n\nTangent · current: "Caching" (b1, open)')
+    assert text.endswith('\n\nTangent · repo · current: "Caching" (b1, open)')
 
 
 async def test_lists_exactly_seven_tools(repo, home):
@@ -75,7 +76,7 @@ async def test_every_tool_result_has_footer(repo, home):
     async with connect(repo, home) as c:
         for tool, args in calls:
             last = (await call(c, tool, **args)).splitlines()[-1]
-            assert last.startswith("Tangent · current: "), tool
+            assert last.startswith("Tangent · repo · current: "), tool
 
 
 async def test_results_are_not_sent_twice(repo, home):
@@ -190,3 +191,60 @@ async def test_failing_roots_request_falls_back_to_cwd(repo, home):
 
     async with connect(repo, home, mode="legacy", list_roots_callback=roots) as c:
         assert '"repo" (b0, open)' in await call(c, "tangent_status")
+
+
+@pytest.fixture
+def other(tmp_path, home):
+    folder = tmp_path / "other"
+    (folder / ".git").mkdir(parents=True)
+    open_store(folder)
+    register(home, folder)
+    return folder
+
+
+def titles(folder):
+    return [b.title for b in open_store(folder).all_branches()[1:]]
+
+
+async def test_chat_registers_its_project(repo, home):
+    async with connect(repo, home) as c:
+        await call(c, "tangent_status")
+    assert load(home) == [repo.resolve()]
+
+
+async def test_project_param_records_elsewhere(repo, other, home):
+    async with connect(repo, home) as c:
+        text = await call(c, "start_branch", title="B topic", short_summary="b", project="other")
+        assert '· other · current: "B topic"' in text
+        await call(c, "start_branch", title="Still B", short_summary="b")  # stays in other
+    assert titles(other) == ["B topic", "Still B"] and titles(repo) == []
+
+
+async def test_place_kept_per_project(repo, other, home):
+    async with connect(repo, home) as c:
+        await call(c, "start_branch", title="A topic", short_summary="a")
+        await call(c, "start_branch", title="B topic", short_summary="b", project="other")
+        text = await call(c, "tangent_status", project="repo")
+    assert text.endswith('Tangent · repo · current: "A topic" (b1, open)')
+
+
+async def test_unknown_project_is_error(repo, other, tmp_path, home):
+    (tmp_path / "bare").mkdir()
+    register(home, tmp_path / "bare")  # listed, but not set up
+    async with connect(repo, home) as c:
+        await call(c, "tangent_status")
+        for name in ("nope", "bare"):
+            result = await c.call_tool("start_branch", {"title": "X", "short_summary": "x", "project": name})
+            assert result.is_error and "repo" in result.content[0].text and "other" in result.content[0].text
+    assert titles(repo) == [] and titles(other) == [] and not (tmp_path / "bare" / ".tangent").exists()
+
+
+async def test_status_lists_other_projects(repo, other, home):
+    async with connect(repo, home) as c:
+        text = await call(c, "tangent_status")
+    assert "Other projects (pass project to record there): other" in text
+
+
+async def test_rules_explain_projects(repo, home):
+    async with connect(repo, home) as c:
+        assert "pass project" in c.instructions

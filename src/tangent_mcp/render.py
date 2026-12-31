@@ -17,9 +17,15 @@ def branch_line(b: Branch) -> str:
     return cut(line, LINE_LENGTH)
 
 
-def footer(current: Branch) -> str:
+def footer(project: str, current: Branch) -> str:
     title = cut(current.title, TITLE_LENGTH)
-    return f'Tangent · current: "{title}" ({current.id}, {current.status})'
+    return f'Tangent · {project} · current: "{title}" ({current.id}, {current.status})'
+
+
+def others_text(names: list[str]) -> str:
+    if not names:
+        return ""
+    return "Other projects (pass project to record there): " + ", ".join(names)
 
 
 def status_text(current: Branch, unfinished: list[Branch], cap: int = 20) -> str:

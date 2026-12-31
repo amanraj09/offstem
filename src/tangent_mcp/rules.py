@@ -31,6 +31,8 @@ SERVER_INSTRUCTIONS = f"""{BRANCH_RULES}
 At the start of a session call tangent_status before any other Tangent tool. If the user's \
 message clearly matches a listed branch, switch to it. If they refer to earlier work that \
 isn't listed, try find_branches. If unsure, don't guess a match.
+If the user's message is about another project listed by tangent_status, pass project \
+with its name; Tangent stays in that project until you pass another. If unsure, stay put.
 Keep short_summary to one line. Write summaries when leaving a branch, not on every \
 message. If a Tangent tool fails, carry on without it."""
 
