@@ -1,6 +1,7 @@
 """The only code that touches the database."""
 
 import re
+import os
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -107,6 +108,8 @@ def _session(row: sqlite3.Row) -> Session:
 
 
 class Store:
+    _read_only = False
+
     def __init__(self, db_path: Path, project_name: str):
         self._path = db_path
         self._use_wal()
@@ -121,11 +124,25 @@ class Store:
                 (_one_line(project_name) or "project", now, now),
             )
 
+    @classmethod
+    def peek(cls, db_path: Path) -> "Store":
+        """A store that only reads: no schema step, no locks, nothing written."""
+        store = cls.__new__(cls)
+        store._path, store._read_only = db_path, True
+        return store
+
     # Connections are short-lived: tools and the map both call in from
     # different threads, and sqlite3 connections belong to one thread.
     @contextmanager
     def _read(self) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self._path, isolation_level=None)
+        if self._read_only:
+            # In a folder nobody can write to, SQLite can't make its WAL index, but
+            # nothing can change the file either, so it may read it as immutable.
+            frozen = "&immutable=1" if not os.access(self._path.parent, os.W_OK) else ""
+            uri = f"{self._path.as_uri()}?mode=ro{frozen}"
+            db = sqlite3.connect(uri, uri=True, isolation_level=None)
+        else:
+            db = sqlite3.connect(self._path, isolation_level=None)
         try:
             db.row_factory = sqlite3.Row
             db.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")

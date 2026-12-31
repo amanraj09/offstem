@@ -56,6 +56,9 @@ def overview() -> None:
         with columns[i % 2].container(border=True):
             if not card.usable:
                 st.markdown(f"**{plain(card.name)}**")
+                if card.error:
+                    st.caption(f"Can't read {plain(str(card.folder))}: {plain(card.error)}")
+                    continue
                 st.caption(f"Not found at {plain(str(card.folder))}")
                 if st.button("Remove from list", key=f"remove-{i}", type="tertiary"):
                     unregister(HOME, card.folder)

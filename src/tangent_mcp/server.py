@@ -1,5 +1,6 @@
 """The MCP server: seven tools over the stores of the user's projects."""
 
+import sqlite3
 import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -12,7 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ListRootsResult
 
 from .models import Branch, TangentError
-from .project import open_store, resolve_project
+from .project import open_store, peek_store, resolve_project
 from .registry import is_usable, load, names, register
 from .render import (
     branch_line,
@@ -85,6 +86,7 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
     ) -> str:
         client = ctx.session.client_params
         agent = client.client_info.name if client else "unknown"
+        folder: Path | None = None
         try:
             folder = choose(roots, name)
             store = open_store(folder)
@@ -94,10 +96,19 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
             return f"{text}\n\n{footer(name_of(folder), store.current_branch(session_id))}"
         except TangentError as e:
             raise ToolError(str(e)) from e
+        except sqlite3.Error as e:
+            raise ToolError(f"Tangent couldn't use its database in {folder}: {e}") from e
 
     def status(store: Store) -> str:
         text = status_text(store.current_branch(session_id), store.unfinished())
-        others = [(open_store(f).last_activity(), n) for n, f in known().items() if f != active]
+        others = []
+        for n, f in known().items():
+            if f != active:
+                try:
+                    others.append((peek_store(f).last_activity(), n))
+                except sqlite3.Error:
+                    pass  # unreadable: not offered
+
         recent = [n for _, n in sorted(others, reverse=True)[:OTHER_PROJECTS]]
         return "\n\n".join(part for part in (text, others_text(recent)) if part)
 

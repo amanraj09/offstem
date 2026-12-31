@@ -12,11 +12,19 @@ def list_path(home: Path) -> Path:
 
 
 def load(home: Path) -> list[Path]:
+    path = list_path(home)
     try:
-        data = json.loads(list_path(home).read_text("utf-8"))
+        data = json.loads(path.read_text("utf-8"))
         return [Path(p) for p in data["projects"] if isinstance(p, str)]
-    except (OSError, ValueError, KeyError, TypeError):
-        return []  # missing or damaged: the next registration rewrites it
+    except OSError:
+        return []  # no list yet
+    except (ValueError, KeyError, TypeError):
+        # Damaged, perhaps by a hand edit: keep it aside rather than lose it.
+        try:
+            os.replace(path, path.with_name("projects.json.bad"))
+        except OSError:
+            pass
+        return []
 
 
 def _save(home: Path, folders: list[Path]) -> None:

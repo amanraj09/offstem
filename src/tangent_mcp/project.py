@@ -64,5 +64,10 @@ def create_data_dir(project: Path) -> Path:
     return folder / DB_NAME
 
 
+def peek_store(project: Path) -> Store:
+    """Read another project without writing to it (it may be read-only or busy)."""
+    return Store.peek(project / DATA_DIR / DB_NAME)
+
+
 def open_store(project: Path) -> Store:
     return Store(create_data_dir(project), project.name)

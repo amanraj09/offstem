@@ -248,3 +248,36 @@ async def test_status_lists_other_projects(repo, other, home):
 async def test_rules_explain_projects(repo, home):
     async with connect(repo, home) as c:
         assert "pass project" in c.instructions
+
+
+@pytest.fixture
+def broken(tmp_path, home):
+    """Two listed projects nobody can write to or read: one read-only, one corrupt."""
+    locked = tmp_path / "locked"
+    (locked / ".git").mkdir(parents=True)
+    open_store(locked)  # created normally, then locked
+    corrupt = tmp_path / "corrupt"
+    (corrupt / ".tangent").mkdir(parents=True)
+    (corrupt / ".tangent" / "tangent.db").write_bytes(b"not a database" * 100)
+    for folder in (locked, corrupt):
+        register(home, folder)
+    data = locked / ".tangent"
+    for path in (*data.iterdir(), data):
+        path.chmod(0o500 if path.is_dir() else 0o400)
+    yield locked, corrupt
+    for path in (data, *data.iterdir()):
+        path.chmod(0o700)
+
+
+async def test_one_broken_project_doesnt_break_status(repo, other, broken, home):
+    async with connect(repo, home) as c:
+        text = await call(c, "tangent_status")
+    # The read-only one can still be read; the corrupt one is left out.
+    assert "Other projects (pass project to record there): locked, other" in text
+
+
+async def test_database_error_is_tool_error(repo, broken, home):
+    async with connect(repo, home) as c:
+        await call(c, "tangent_status")
+        result = await c.call_tool("tangent_status", {"project": "locked"})
+    assert result.is_error and "locked" in result.content[0].text

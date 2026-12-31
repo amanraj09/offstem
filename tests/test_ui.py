@@ -440,3 +440,27 @@ def test_overview_empty(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["app.py"])
     at = ok(AppTest.from_file(APP, default_timeout=20).run())
     assert "No projects yet" in shown(at)
+
+
+def test_overview_survives_broken_project(tmp_path, monkeypatch):
+    make_project(tmp_path, "alpha", "Caching")
+    corrupt = tmp_path / "corrupt"
+    (corrupt / ".tangent").mkdir(parents=True)
+    (corrupt / ".tangent" / "tangent.db").write_bytes(b"not a database" * 100)
+    register(Path.home(), corrupt)
+    monkeypatch.setattr(sys, "argv", ["app.py"])
+    at = ok(AppTest.from_file(APP, default_timeout=20).run())
+    assert "Caching" in shown(at) and "Can't read" in shown(at)
+
+
+def test_overview_doesnt_write(tmp_path):
+    folder = make_project(tmp_path, "alpha", "Caching")
+    data = folder / ".tangent"
+    for path in (*data.iterdir(), data):
+        path.chmod(0o500 if path.is_dir() else 0o400)
+    try:
+        [card] = project_cards(Path.home())
+        assert card.usable and card.current.title == "Caching"
+    finally:
+        for path in (data, *data.iterdir()):
+            path.chmod(0o700)

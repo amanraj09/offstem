@@ -53,3 +53,11 @@ def test_is_usable(tmp_path):
 def test_same_parent_name_falls_back_to_path(tmp_path):
     a, b = project(tmp_path, "x", "work", "api"), project(tmp_path, "y", "work", "api")
     assert names([a, b]) == {"work/api": a, str(b): b}
+
+
+def test_damaged_file_is_kept_aside(tmp_path):
+    home = tmp_path / "home"
+    list_path(home).parent.mkdir(parents=True)
+    list_path(home).write_text('{"projects": ["/a",]}')
+    register(home, project(tmp_path, "a"))
+    assert list_path(home).with_name("projects.json.bad").read_text() == '{"projects": ["/a",]}'

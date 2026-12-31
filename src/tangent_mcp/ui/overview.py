@@ -1,11 +1,12 @@
 """What the overview page shows about each project. No Streamlit here."""
 
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from tangent_mcp.models import Branch
-from tangent_mcp.project import open_store
+from tangent_mcp.project import peek_store
 from tangent_mcp.registry import is_usable, load, names
 from tangent_mcp.ui.tree import counts
 
@@ -16,7 +17,8 @@ RECENT = 3
 class ProjectCard:
     name: str
     folder: Path
-    usable: bool  # False: its folder or database is gone
+    usable: bool  # False: its folder or database is gone, or can't be read
+    error: str = ""  # why it can't be read
     last_activity: str = ""
     current: Branch | None = None
     totals: dict[str, int] | None = None
@@ -45,14 +47,19 @@ def ago(timestamp: str, now: datetime) -> str:
 def _card(name: str, folder: Path) -> ProjectCard:
     if not is_usable(folder):
         return ProjectCard(name, folder, usable=False)
-    store = open_store(folder)
-    branches = store.all_branches()
+    store = peek_store(folder)
+    try:
+        branches = store.all_branches()
+        last_activity = store.last_activity()
+        current = store.get_branch(store.active_branch_id())
+    except sqlite3.Error as e:
+        return ProjectCard(name, folder, usable=False, error=str(e))
     open_ones = sorted((b for b in branches if b.status == "open" and b.parent_id),
                        key=lambda b: b.updated_at, reverse=True)
     return ProjectCard(
         name, folder, True,
-        last_activity=store.last_activity(),
-        current=store.get_branch(store.active_branch_id()),
+        last_activity=last_activity,
+        current=current,
         totals=counts(branches),
         recent_open=tuple(open_ones[:RECENT]),
     )
