@@ -160,4 +160,12 @@ def test_dotfiles_repo_in_home_is_left_alone(tmp_path):
     notes.mkdir()
     init_project(notes, home=tmp_path)
     assert (notes / "AGENTS.md").exists() and (notes / ".tangent").is_dir()
-    assert sorted(p.name for p in tmp_path.iterdir()) == [".git", "notes"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".git", ".tangent", "notes"]
+    assert [p.name for p in (tmp_path / ".tangent").iterdir()] == ["projects.json"]  # the list only
+
+
+def test_init_registers(repo, tmp_path):
+    from tangent_mcp.registry import load
+
+    init_project(repo, home=tmp_path / "home")
+    assert load(tmp_path / "home") == [repo.resolve()]

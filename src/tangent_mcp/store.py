@@ -363,6 +363,18 @@ class Store:
         scored.sort(key=lambda pair: pair[0], reverse=True)  # stable: keeps recency
         return [branch for _, branch in scored[:limit]]
 
+    def last_activity(self) -> str:
+        """When an agent last did anything here. The map only looking doesn't count."""
+        with self._read() as db:
+            row = db.execute(
+                "SELECT MAX(t) FROM ("
+                " SELECT MAX(updated_at) AS t FROM branches"
+                " UNION ALL SELECT MAX(created_at) FROM notes"
+                " UNION ALL SELECT MAX(last_seen_at) FROM sessions WHERE id != ?)",
+                (MAP_SESSION,),
+            ).fetchone()
+        return row[0] or ""
+
     def active_branch_id(self) -> str:
         with self._read() as db:
             row = db.execute(

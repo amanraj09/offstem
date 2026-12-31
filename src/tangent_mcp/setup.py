@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from .models import TangentError
+from .registry import register
 from .project import create_data_dir, project_repo
 from .rules import BRANCH_RULES, HOOK_LINE
 from .source import SOURCE
@@ -141,6 +142,7 @@ def init_project(
         changes[path] = text
 
     create_data_dir(project)
+    register(home or Path.home(), project)
     done = [f"Tangent is set up for {project}"]
     for path, text in changes.items():
         name = path.relative_to(project)

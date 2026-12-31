@@ -216,3 +216,11 @@ def test_moving_on_after_map_deletion_just_works(store):
     store.delete_branch("b1")
     store.start_branch("s1", "B", "b")
     assert store.close_branch("s1", "s", "c", "concluded").id == "b2"
+
+
+def test_last_activity(store):
+    before = store.last_activity()
+    store.ensure_session("map", "you")
+    assert store.last_activity() == before  # the map looking isn't activity
+    branch = store.start_branch("s1", "A", "a")
+    assert store.last_activity() >= branch.updated_at >= before
