@@ -15,6 +15,7 @@ dist/
 *.sqlite3
 *.db
 .offstem/
+.tangent/
 
 # Streamlit secrets
 .streamlit/secrets.toml
