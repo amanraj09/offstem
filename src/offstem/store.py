@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
 
-from .models import Branch, Note, Session, Status, TangentError
+from .models import Branch, Note, Session, Status, OffstemError
 
 ROOT_ID = "b0"
 MAP_SESSION = "map"
@@ -75,13 +75,13 @@ def _one_line(text: str) -> str:
 def _title(text: str) -> str:
     title = _one_line(text)
     if not title:
-        raise TangentError("A branch needs a title.")
+        raise OffstemError("A branch needs a title.")
     return title
 
 
 def _check_status(status: str) -> str:
     if status not in get_args(Status):
-        raise TangentError(
+        raise OffstemError(
             f"Unknown status '{status}'. Use open, concluded, parked or untried."
         )
     return status
@@ -94,7 +94,7 @@ def _same(a: str, b: str) -> bool:
 def _key(branch_id: str) -> int:
     match = re.fullmatch(r"[bB]?([0-9]{1,18})", branch_id.strip())
     if not match:
-        raise TangentError(f"'{branch_id}' is not a branch id. Ids look like b7.")
+        raise OffstemError(f"'{branch_id}' is not a branch id. Ids look like b7.")
     return int(match[1])
 
 
@@ -135,7 +135,7 @@ class Store:
             db.execute(
                 "INSERT OR IGNORE INTO branches"
                 " (id, title, created_at, updated_at, created_by_agent, created_in_session)"
-                " VALUES (0, ?, ?, ?, 'tangent', '')",
+                " VALUES (0, ?, ?, ?, 'offstem', '')",
                 (_one_line(project_name) or "project", now, now),
             )
 
@@ -173,7 +173,7 @@ class Store:
                             (sequence[0],),
                         )
                     if db.execute("PRAGMA foreign_key_check").fetchone():
-                        raise TangentError("The database's links are broken; nothing was changed.")
+                        raise OffstemError("The database's links are broken; nothing was changed.")
             except BaseException:
                 db.execute("ROLLBACK")
                 raise
@@ -237,7 +237,7 @@ class Store:
     def _get(db: sqlite3.Connection, key: int) -> Branch:
         row = db.execute("SELECT * FROM branches WHERE id = ?", (key,)).fetchone()
         if row is None:
-            raise TangentError(f"There is no branch b{key}.")
+            raise OffstemError(f"There is no branch b{key}.")
         return _branch(row)
 
     @staticmethod
@@ -255,7 +255,7 @@ class Store:
     def _get_session(db: sqlite3.Connection, session_id: str) -> Session:
         row = db.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
         if row is None:
-            raise TangentError("Unknown session.")
+            raise OffstemError("Unknown session.")
         return _session(row)
 
     def _seen(self, db: sqlite3.Connection, session_id: str) -> Session:
@@ -285,7 +285,7 @@ class Store:
                     "UPDATE sessions SET deleted_branch = NULL WHERE id = ?", (session_id,)
                 )
         if deleted:
-            raise TangentError(
+            raise OffstemError(
                 f'Your branch "{deleted}" was deleted on the map. Nothing was saved.'
                 f" You are now on b{row['current_branch_id']}."
             )
@@ -354,7 +354,7 @@ class Store:
         title = _title(question)
         names = [_one_line(o) for o in options]
         if not 2 <= len(names) <= MAX_OPTIONS or not all(names):
-            raise TangentError(f"Offer between 2 and {MAX_OPTIONS} options, each with a name.")
+            raise OffstemError(f"Offer between 2 and {MAX_OPTIONS} options, each with a name.")
         with self._write() as db:
             session = self._seen(db, session_id)
             parent = _key(parent_id or session.current_branch_id)
@@ -403,14 +403,14 @@ class Store:
         branch_id: str | None = None,
     ) -> Branch:
         if _check_status(status) not in ("concluded", "parked"):
-            raise TangentError("Close a branch as concluded or parked.")
+            raise OffstemError("Close a branch as concluded or parked.")
         if branch_id is None:
             self._check_still_there(session_id)
         with self._write() as db:
             session = self._seen(db, session_id)
             branch = self._get(db, _key(branch_id or session.current_branch_id))
             if branch.parent_id is None:
-                raise TangentError("The project's root branch can't be closed.")
+                raise OffstemError("The project's root branch can't be closed.")
             db.execute(
                 "UPDATE branches SET summary = ?, conclusion = ?, status = ?,"
                 " updated_at = ? WHERE id = ?",
@@ -424,13 +424,13 @@ class Store:
         self, session_id: str, text: str, branch_id: str | None = None
     ) -> Note:
         if not text.strip():
-            raise TangentError("A note can't be empty.")
+            raise OffstemError("A note can't be empty.")
         if branch_id is None:
             self._check_still_there(session_id)
         with self._write() as db:
             if session_id == MAP_SESSION:
                 if branch_id is None:
-                    raise TangentError("Choose a branch for the note.")
+                    raise OffstemError("Choose a branch for the note.")
                 agent = "you"
             else:
                 session = self._seen(db, session_id)
@@ -556,7 +556,7 @@ class Store:
         key = _key(branch_id)
         unknown = set(changes) - set(EDITABLE)
         if unknown:
-            raise TangentError(f"Can't change {', '.join(sorted(unknown))}.")
+            raise OffstemError(f"Can't change {', '.join(sorted(unknown))}.")
         clean = {
             "title": _title,
             "short_summary": _one_line,
@@ -566,15 +566,15 @@ class Store:
         }
         values = {name: clean[name](value) for name, value in changes.items()}
         if key == 0 and values.get("status", "open") != "open":
-            raise TangentError("The project's root branch always stays open.")
+            raise OffstemError("The project's root branch always stays open.")
         with self._write() as db:
             branch = self._get(db, key)
             if values.get("status") == "untried" and branch.status != "untried":
                 parent = branch.parent_id and self._get(db, _key(branch.parent_id))
                 if not parent or parent.kind != "question":
-                    raise TangentError("Only an option offered for a question can be untried.")
+                    raise OffstemError("Only an option offered for a question can be untried.")
                 if self._children(db, key):
-                    raise TangentError("It has branches under it, so it has been tried.")
+                    raise OffstemError("It has branches under it, so it has been tried.")
             if values:
                 assignments = ", ".join(f"{name} = ?" for name in values)
                 db.execute(
@@ -598,7 +598,7 @@ class Store:
         with self._write() as db:
             branch = self._get(db, key)
             if branch.parent_id is None:
-                raise TangentError("The project's root branch can't be deleted.")
+                raise OffstemError("The project's root branch can't be deleted.")
             db.execute(
                 "WITH RECURSIVE gone(id) AS (SELECT ? UNION ALL"
                 " SELECT b.id FROM branches b JOIN gone ON b.parent_id = gone.id)"

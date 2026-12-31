@@ -9,9 +9,9 @@ resolution-markers = [
     "python_full_version == '3.14.*' and sys_platform == 'win32'",
     "python_full_version == '3.14.*' and sys_platform != 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'emscripten'",
     "python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform != 'emscripten' and sys_platform != 'win32'",
+    "python_full_version < '3.12' and sys_platform == 'win32'",
     "python_full_version < '3.12' and sys_platform != 'win32'",
 ]
 
@@ -870,6 +870,36 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/5b/2f/f388ea750054f8a3d9a4924a79b119e31b70769a7756f1f7bfe243c81b41/numpy-2.6.0-cp315-cp315t-win_amd64.whl", hash = "sha256:ba5137ff25bdbbaabb4a2c77e8d0b0a674cdec7ed3975b91507d64faa6cfc684", size = 14470794, upload-time = "2026-12-28T19:13:50.646Z" },
     { url = "https://files.pythonhosted.org/packages/a6/33/e442561e2ddfe15ad163e6681d7152a7ba14e1eb005267dbdb71122898c9/numpy-2.6.0-cp315-cp315t-win_arm64.whl", hash = "sha256:378a56076d6e6d2ba71892e22319d00d8f8d22ec6ab029617073e68fc77c9139", size = 11314620, upload-time = "2026-12-28T19:13:52.99Z" },
 ]
+
+[[package]]
+name = "offstem"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "mcp" },
+]
+
+[package.optional-dependencies]
+ui = [
+    { name = "streamlit" },
+    { name = "streamlit-flow-component" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "mcp", specifier = ">=2.3,<3" },
+    { name = "streamlit", marker = "extra == 'ui'", specifier = ">=1.68" },
+    { name = "streamlit-flow-component", marker = "extra == 'ui'", specifier = ">=1.6.1" },
+]
+provides-extras = ["ui"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest" }]
 
 [[package]]
 name = "opentelemetry-api"
@@ -1748,36 +1778,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/6f/96/67e4d8843debfdbb7
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a0/54/ae94d63815d7bbfd71d7406b43c56b7d666a2dd24702b50ddfdde9b0c724/streamlit_flow_component-1.6.1-py3-none-any.whl", hash = "sha256:1664fc081bf343443e4aca17942434a72808d59e4f55c19d520caa19779bf538", size = 2092632, upload-time = "2025-02-28T00:53:13.318Z" },
 ]
-
-[[package]]
-name = "tangent-mcp"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "mcp" },
-]
-
-[package.optional-dependencies]
-ui = [
-    { name = "streamlit" },
-    { name = "streamlit-flow-component" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "mcp", specifier = ">=2.3,<3" },
-    { name = "streamlit", marker = "extra == 'ui'", specifier = ">=1.68" },
-    { name = "streamlit-flow-component", marker = "extra == 'ui'", specifier = ">=1.6.1" },
-]
-provides-extras = ["ui"]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest" }]
 
 [[package]]
 name = "truststore"

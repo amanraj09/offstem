@@ -2,8 +2,8 @@ import multiprocessing
 
 import pytest
 
-from tangent_mcp.models import TangentError
-from tangent_mcp.store import Store
+from offstem.models import OffstemError
+from offstem.store import Store
 
 
 @pytest.fixture
@@ -66,9 +66,9 @@ def test_switch_reopens(store, status):
 
 
 def test_root_cannot_be_closed_or_deleted(store):
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.close_branch("s1", "s", "c", "concluded")
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.delete_branch("b0")
 
 
@@ -82,7 +82,7 @@ def test_sessions_have_independent_positions(store):
 
 
 def test_unknown_session_is_an_error(store):
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.start_branch("nope", "A", "a")
 
 
@@ -120,18 +120,18 @@ def test_find_covers_all_statuses_and_notes_best_match_first(store):
 def test_ids_are_forgiving_and_unknown_id_is_clear(store):
     store.start_branch("s1", "A", "a")
     assert store.get_branch("B1").id == store.get_branch("1").id == "b1"
-    with pytest.raises(TangentError, match="b99"):
+    with pytest.raises(OffstemError, match="b99"):
         store.get_branch("b99")
-    with pytest.raises(TangentError, match="Caching"):
+    with pytest.raises(OffstemError, match="Caching"):
         store.get_branch("Caching")
 
 
 def test_text_rules(store):
     assert store.start_branch("s1", " A\nB ", "x\n\ny").title == "A B"
     assert store.get_branch("b1").short_summary == "x y"
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.start_branch("s1", "  ", "x")
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.add_note("s1", " \n")
 
 
@@ -147,7 +147,7 @@ def test_notes_newest_first_and_deletable(store):
 def test_note_from_the_map(store):
     note = store.add_note("map", "my own note", branch_id="b0")
     assert (note.agent, note.session) == ("you", "map")
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.add_note("map", "where does this go?")
 
 
@@ -155,16 +155,16 @@ def test_update_changes_only_given_fields_and_rejects_unknown(store):
     store.start_branch("s1", "A", "a")
     updated = store.update_branch("b1", status="parked")
     assert (updated.title, updated.status) == ("A", "parked")
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.update_branch("b1", id="b9")
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.update_branch("b1", status="done")
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.update_branch("b1", title=" ")
 
 
 def test_root_status_cannot_be_changed(store):
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.update_branch("b0", status="parked")
 
 
@@ -194,7 +194,7 @@ def test_close_after_map_deletion_does_not_overwrite_the_parent(store):
     store.update_branch("b1", summary="Parent's own summary")
     store.start_branch("s1", "Child", "c")
     store.delete_branch("b2")
-    with pytest.raises(TangentError, match="Child.*deleted.*b1"):
+    with pytest.raises(OffstemError, match="Child.*deleted.*b1"):
         store.close_branch("s1", "Child's summary", "c", "concluded")
     parent = store.get_branch("b1")
     assert (parent.summary, parent.status) == ("Parent's own summary", "open")
@@ -205,7 +205,7 @@ def test_close_after_map_deletion_does_not_overwrite_the_parent(store):
 def test_note_after_map_deletion_does_not_land_on_the_parent(store):
     store.start_branch("s1", "Child", "c")
     store.delete_branch("b1")
-    with pytest.raises(TangentError, match="deleted"):
+    with pytest.raises(OffstemError, match="deleted"):
         store.add_note("s1", "about the child")
     assert store.notes("b0") == []
     assert store.add_note("s1", "on purpose").branch_id == "b0"
@@ -248,7 +248,7 @@ def test_offer_creates_question_and_untried_options(store):
 
 def test_offer_needs_two_to_eight(store):
     for options in (["Only"], [f"O{i}" for i in range(9)], ["A", " "]):
-        with pytest.raises(TangentError):
+        with pytest.raises(OffstemError):
             offer(store, *options)
     assert [b.id for b in store.all_branches()] == ["b0"]
 
@@ -312,9 +312,9 @@ def test_untried_only_for_childless_options(store):
     _, (a, _) = offer(store, "A", "B")
     store.start_branch("s1", "Deeper", "d", parent_id=a.id)
     for branch_id in (a.id, "b1"):
-        with pytest.raises(TangentError):
+        with pytest.raises(OffstemError):
             store.update_branch(branch_id, status="untried")
-    with pytest.raises(TangentError):
+    with pytest.raises(OffstemError):
         store.close_branch("s1", "s", "c", "untried")
 
 
@@ -336,7 +336,7 @@ CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,
 CREATE TABLE sessions (id TEXT PRIMARY KEY, agent TEXT NOT NULL, started_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL, current_branch_id INTEGER NOT NULL REFERENCES branches(id),
     deleted_branch TEXT);
-INSERT INTO branches VALUES (0, NULL, 'demo', '', '', '', 'open', 't', 't', 'tangent', '');
+INSERT INTO branches VALUES (0, NULL, 'demo', '', '', '', 'open', 't', 't', 'offstem', '');
 INSERT INTO branches VALUES (1, 0, 'Storage', 'Where', 'Sum', 'Con', 'parked', 't', 't', 'cursor', 's1');
 INSERT INTO branches VALUES (5, 1, 'Gone soon', '', '', '', 'open', 't', 't', 'cursor', 's1');
 DELETE FROM branches WHERE id = 5;

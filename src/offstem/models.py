@@ -5,7 +5,7 @@ Status = Literal["open", "concluded", "parked", "untried"]
 Kind = Literal["topic", "question"]
 
 
-class TangentError(Exception):
+class OffstemError(Exception):
     """A problem whose message is safe to show to an agent or the user."""
 
 

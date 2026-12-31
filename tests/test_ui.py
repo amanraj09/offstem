@@ -8,10 +8,10 @@ import pytest
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
 
-import tangent_mcp.ui
-from tangent_mcp.models import Branch
-from tangent_mcp.project import open_store
-from tangent_mcp.ui.tree import (
+import offstem.ui
+from offstem.models import Branch
+from offstem.project import open_store
+from offstem.ui.tree import (
     badge_text,
     build_nodes,
     changed_fields,
@@ -21,7 +21,7 @@ from tangent_mcp.ui.tree import (
     subtree_size,
 )
 
-APP = str(Path(tangent_mcp.ui.__file__).parent / "app.py")
+APP = str(Path(offstem.ui.__file__).parent / "app.py")
 
 
 def make(id, parent, title="T", **fields):
@@ -350,8 +350,8 @@ def test_save_after_deleted_elsewhere_is_handled(page, store):
 
 from datetime import UTC, datetime  # noqa: E402
 
-from tangent_mcp.registry import load, register  # noqa: E402
-from tangent_mcp.ui.overview import ago, project_cards  # noqa: E402
+from offstem.registry import load, register  # noqa: E402
+from offstem.ui.overview import ago, project_cards  # noqa: E402
 
 
 def test_ago():
@@ -446,8 +446,8 @@ def test_overview_empty(monkeypatch):
 def test_overview_survives_broken_project(tmp_path, monkeypatch):
     make_project(tmp_path, "alpha", "Caching")
     corrupt = tmp_path / "corrupt"
-    (corrupt / ".tangent").mkdir(parents=True)
-    (corrupt / ".tangent" / "tangent.db").write_bytes(b"not a database" * 100)
+    (corrupt / ".offstem").mkdir(parents=True)
+    (corrupt / ".offstem" / "offstem.db").write_bytes(b"not a database" * 100)
     register(Path.home(), corrupt)
     monkeypatch.setattr(sys, "argv", ["app.py"])
     at = ok(AppTest.from_file(APP, default_timeout=20).run())
@@ -456,7 +456,7 @@ def test_overview_survives_broken_project(tmp_path, monkeypatch):
 
 def test_overview_doesnt_write(tmp_path):
     folder = make_project(tmp_path, "alpha", "Caching")
-    data = folder / ".tangent"
+    data = folder / ".offstem"
     for path in (*data.iterdir(), data):
         path.chmod(0o500 if path.is_dir() else 0o400)
     try:
@@ -470,7 +470,7 @@ def test_overview_doesnt_write(tmp_path):
 
 # --- questions and untried options ---
 
-from tangent_mcp.ui.tree import QUESTION_COLOR  # noqa: E402
+from offstem.ui.tree import QUESTION_COLOR  # noqa: E402
 
 
 QUESTION_TREE = [

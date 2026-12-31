@@ -4,8 +4,8 @@ import sys
 import pytest
 from mcp import Client, StdioServerParameters
 
-from tangent_mcp import cli
-from tangent_mcp.project import open_store
+from offstem import cli
+from offstem.project import open_store
 
 
 @pytest.fixture
@@ -13,7 +13,7 @@ def repo(tmp_path, monkeypatch):
     folder = tmp_path / "repo"
     (folder / ".git").mkdir(parents=True)
     monkeypatch.chdir(folder)
-    monkeypatch.delenv("TANGENT_PROJECT", raising=False)
+    monkeypatch.delenv("OFFSTEM_PROJECT", raising=False)
     return folder
 
 
@@ -21,7 +21,7 @@ def test_hook_prints_one_line(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     assert cli.main(["hook"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("Tangent: ") and out.count("\n") == 1
+    assert out.startswith("Offstem: ") and out.count("\n") == 1
     assert list(tmp_path.iterdir()) == []
 
 
@@ -38,7 +38,7 @@ def test_init_with_hook(repo):
 
 
 def test_errors_go_to_stderr(repo, capsys):
-    (repo / "AGENTS.md").write_text("<!-- tangent:start -->")
+    (repo / "AGENTS.md").write_text("<!-- offstem:start -->")
     assert cli.main(["init"]) == 1
     captured = capsys.readouterr()
     assert "AGENTS.md" in captured.err and captured.out == ""
@@ -60,7 +60,7 @@ def test_ui_without_streamlit(repo, capsys, monkeypatch, missing):
     open_store(repo)
     monkeypatch.setattr(cli, "find_spec", lambda name: None if name == missing else object())
     assert cli.main(["ui"]) == 1
-    assert "uvx --from 'tangent-mcp[ui] @ git+https://github.com/amanraj09/tangent' tangent ui" in capsys.readouterr().err
+    assert "uvx --from 'offstem[ui] @ git+https://github.com/amanraj09/offstem' offstem ui" in capsys.readouterr().err
 
 
 def test_ui_command_is_local_and_private(repo, tmp_path, monkeypatch):
@@ -94,7 +94,7 @@ def test_ui_without_path_opens_overview(repo, monkeypatch):
 
 def test_ui_given_path_beats_env(repo, tmp_path, monkeypatch):
     open_store(repo)
-    monkeypatch.setenv("TANGENT_PROJECT", str(tmp_path))
+    monkeypatch.setenv("OFFSTEM_PROJECT", str(tmp_path))
     started = []
     monkeypatch.setattr(subprocess, "call", lambda argv: started.append(argv) or 0)
     assert cli.main(["ui", str(repo)]) == 0
@@ -105,9 +105,9 @@ def test_ui_given_path_beats_env(repo, tmp_path, monkeypatch):
 @pytest.mark.parametrize("anyio_backend", ["asyncio"])
 async def test_serve_over_real_stdio(repo, anyio_backend):
     server = StdioServerParameters(
-        command=sys.executable, args=["-m", "tangent_mcp.cli", "serve"], cwd=repo
+        command=sys.executable, args=["-m", "offstem.cli", "serve"], cwd=repo
     )
     async with Client(server) as c:
-        result = await c.call_tool("tangent_status", {})
+        result = await c.call_tool("offstem_status", {})
     assert not result.is_error and '"repo" (b0, open)' in result.content[0].text
-    assert (repo / ".tangent" / "tangent.db").exists()
+    assert (repo / ".offstem" / "offstem.db").exists()

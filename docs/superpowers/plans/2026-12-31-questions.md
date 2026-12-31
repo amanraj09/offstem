@@ -8,7 +8,7 @@ path back to it, answer "where was I?", and show questions on the map.
 **Architecture:** Questions are branches with `kind='question'`. Options are their
 children, starting as `untried`. The store migrates old databases by rebuilding the
 `branches` table. A new tool, a path in the footer, and an unfinished-questions section in
-`tangent_status` serve the agent. Cards and filters serve the map.
+`offstem_status` serve the agent. Cards and filters serve the map.
 
 **Tech Stack:** Python 3.11+, MCP SDK 2.3, SQLite, Streamlit 1.69.
 
@@ -17,10 +17,10 @@ children, starting as `untried`. The store migrates old databases by rebuilding 
 ## Global Constraints
 
 - Statuses: `open`, `parked`, `concluded`, `untried`. Kinds: `topic`, `question`.
-- `offer_options` takes 2 to 8 options. Fewer or more is a TangentError, and nothing is
+- `offer_options` takes 2 to 8 options. Fewer or more is a OffstemError, and nothing is
   written.
 - Footer:
-  `Tangent · <project> · current: "<title>" (<id>, <status>) · path: A › B`
+  `Offstem · <project> · current: "<title>" (<id>, <status>) · path: A › B`
   - The path part appears only when there are ancestors below the root.
   - Each title is cut to 40 characters.
   - With more than 4 ancestors, show the first, "…", and the last 3.
@@ -28,7 +28,7 @@ children, starting as `untried`. The store migrates old databases by rebuilding 
 - The back line reads exactly:
   `Back at question b4 "Which database?". Tried: SQLite (concluded). Untried: Postgres, Plain files.`
   Omit a part when its list is empty.
-- `tangent_status` lists at most 10 unfinished questions (open or parked, with at least one
+- `offstem_status` lists at most 10 unfinished questions (open or parked, with at least one
   untried option).
 - Question color: `#7c3aed`. Untried: `#9ca3af`, dashed border, badge "◌ untried".
 - Schema plus instructions stay under 8000 characters.
@@ -53,7 +53,7 @@ children, starting as `untried`. The store migrates old databases by rebuilding 
 ### Task 1: Store
 
 **Files:**
-- Modify: `src/tangent_mcp/models.py`, `src/tangent_mcp/store.py`
+- Modify: `src/offstem/models.py`, `src/offstem/store.py`
 - Test: `tests/test_store.py`
 
 **Interfaces:**
@@ -98,8 +98,8 @@ children, starting as `untried`. The store migrates old databases by rebuilding 
 ### Task 2: The agent's side
 
 **Files:**
-- Modify: `src/tangent_mcp/server.py`, `src/tangent_mcp/render.py`,
-  `src/tangent_mcp/rules.py`
+- Modify: `src/offstem/server.py`, `src/offstem/render.py`,
+  `src/offstem/rules.py`
 - Test: `tests/test_server.py`, `tests/test_render.py`
 
 **Interfaces:**
@@ -127,8 +127,8 @@ children, starting as `untried`. The store migrates old databases by rebuilding 
 ### Task 3: The map
 
 **Files:**
-- Modify: `src/tangent_mcp/ui/tree.py`, `src/tangent_mcp/ui/app.py`,
-  `src/tangent_mcp/ui/overview.py`, `README.md`
+- Modify: `src/offstem/ui/tree.py`, `src/offstem/ui/app.py`,
+  `src/offstem/ui/overview.py`, `README.md`
 - Test: `tests/test_ui.py`
 
 **Interfaces:**

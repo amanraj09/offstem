@@ -14,7 +14,7 @@ talks about another project inside one chat. Two things go wrong:
 
 ## Goals
 
-1. **One overview of all projects.** `tangent ui` with no folder opens a page with one card
+1. **One overview of all projects.** `offstem ui` with no folder opens a page with one card
    per project, most recently discussed first, refreshed live like the map.
 2. **Separate projects inside one chat.** The agent says which project a branch belongs to,
    and each project keeps its own map and its own "where you are".
@@ -27,37 +27,37 @@ talks about another project inside one chat. Two things go wrong:
 
 ## Anti-goals
 
-- Tangent must never write into a folder the user hasn't set up. A guessed project name
+- Offstem must never write into a folder the user hasn't set up. A guessed project name
   can't create a database somewhere new.
 - A chat that never mentions another project behaves exactly as it does today, apart from
   the footer naming the project.
 
 ## Approaches
 
-- **A. A project list in the home folder (chosen).** `~/.tangent/projects.json` lists every
+- **A. A project list in the home folder (chosen).** `~/.offstem/projects.json` lists every
   set-up project's folder. The overview reads it, and the server uses it to find a project
-  by name. It is cheap, and nothing moves: each project's data stays in its own `.tangent/`.
+  by name. It is cheap, and nothing moves: each project's data stays in its own `.offstem/`.
 - **B. One central database for all projects.** It would make the overview trivial, but it
   moves data out of projects, breaks the existing "data lives with the project" promise,
   and needs a migration.
-- **C. Scan the disk for `.tangent/` folders.** No list to keep, but slow, and it can't know
+- **C. Scan the disk for `.offstem/` folders.** No list to keep, but slow, and it can't know
   where to look.
 
 ## Design
 
 ### The project list
 
-- File: `~/.tangent/projects.json`, shaped `{"projects": ["/abs/path", ...]}`.
+- File: `~/.offstem/projects.json`, shaped `{"projects": ["/abs/path", ...]}`.
 - A folder joins the list when:
-  - `tangent init` runs there;
+  - `offstem init` runs there;
   - an agent's chat first uses it;
-  - `tangent ui <folder>` opens it.
+  - `offstem ui <folder>` opens it.
 - Writes go to a temporary file and are then swapped in, so a crash can't leave half a
   file. Two writers at once may drop an entry; that heals itself the next time the project
   is used. A damaged or missing file reads as an empty list.
 - **Names:** each project is named by its folder name. When two listed folders share a
   name, both get their parent folder in front (`work/api`, `personal/api`).
-- A listed folder whose `.tangent/tangent.db` no longer exists is shown as missing. Agents
+- A listed folder whose `.offstem/offstem.db` no longer exists is shown as missing. Agents
   can't use it, and the overview offers to remove it from the list.
 
 ### Per-project branches in one chat
@@ -71,16 +71,16 @@ talks about another project inside one chat. Two things go wrong:
 - An unknown or missing project name is a tool error. The error lists the known names and
   changes nothing.
 - Every result's footer names the project:
-  `Tangent · repo · current: "Caching" (b1, open)`.
-- `tangent_status` adds the other listed projects, at most 10 and most recent first, one
+  `Offstem · repo · current: "Caching" (b1, open)`.
+- `offstem_status` adds the other listed projects, at most 10 and most recent first, one
   line each with the name only. It adds nothing when there is only one project.
 - Rules text for agents: *"If the user's message is about another project listed by
-  tangent_status, pass project with its name; Tangent stays in that project until you pass
+  offstem_status, pass project with its name; Offstem stays in that project until you pass
   another. If unsure, stay in the current project."*
 
 ### The overview page
 
-- `tangent ui` with no folder opens the overview. `tangent ui <folder>` opens that project's
+- `offstem ui` with no folder opens the overview. `offstem ui <folder>` opens that project's
   map directly, as today.
 - Each card shows:
   - the project name and folder;
@@ -92,7 +92,7 @@ talks about another project inside one chat. Two things go wrong:
 - Clicking a card opens that project's map. The map gets a "← All projects" link.
 - The chosen project travels in the page address (`?project=<name>`), so refresh and the
   back button work. Only names on the list are accepted.
-- Empty list: "No projects yet. Run `tangent init` in a project folder."
+- Empty list: "No projects yet. Run `offstem init` in a project folder."
 - Missing project: a greyed card saying where it was expected, with "Remove from list".
 - All agent-written text is escaped, as on the map.
 

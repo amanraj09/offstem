@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from tangent_mcp.project import open_store
-from tangent_mcp.registry import is_usable, list_path, load, names, register, unregister
+from offstem.project import open_store
+from offstem.registry import is_usable, list_path, load, names, register, unregister
 
 
 def project(root: Path, *parts: str) -> Path:
@@ -17,7 +17,7 @@ def test_register_is_idempotent(tmp_path):
     register(home, a)
     register(home, a / ".")
     assert load(home) == [a.resolve()]
-    assert list_path(home) == home / ".tangent" / "projects.json"
+    assert list_path(home) == home / ".offstem" / "projects.json"
 
 
 def test_duplicate_names_get_parent(tmp_path):
@@ -61,3 +61,13 @@ def test_damaged_file_is_kept_aside(tmp_path):
     list_path(home).write_text('{"projects": ["/a",]}')
     register(home, project(tmp_path, "a"))
     assert list_path(home).with_name("projects.json.bad").read_text() == '{"projects": ["/a",]}'
+
+
+def test_list_from_before_the_rename_is_read(tmp_path):
+    home, a, b = tmp_path / "home", project(tmp_path, "a"), project(tmp_path, "b")
+    old = home / ".tangent" / "projects.json"
+    old.parent.mkdir(parents=True)
+    old.write_text(f'{{"projects": ["{a}"]}}')
+    assert load(home) == [a]
+    register(home, b)
+    assert load(home) == [a, b] and list_path(home).is_file()

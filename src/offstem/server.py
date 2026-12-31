@@ -12,8 +12,8 @@ from mcp.server.mcpserver import Context, ListRoots, Resolve
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ListRootsResult
 
-from .models import Branch, TangentError
-from .project import open_store, peek_store, resolve_project
+from .models import Branch, OffstemError
+from .project import chosen_folder, open_store, peek_store, resolve_project
 from .registry import is_usable, load, names, register
 from .render import (
     branch_line,
@@ -38,7 +38,7 @@ def details(store: Store, branch: Branch) -> str:
 
 def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
     """One server process is one agent session."""
-    server = MCPServer("tangent", instructions=SERVER_INSTRUCTIONS, log_level="WARNING")
+    server = MCPServer("offstem", instructions=SERVER_INSTRUCTIONS, log_level="WARNING")
     session_id = uuid4().hex
     own: Path | None = None  # the chat's own project, found from its folder
     active: Path | None = None  # where calls without `project` go
@@ -47,7 +47,7 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
         # Asking a client that doesn't support roots fails the whole tool call.
         capabilities = ctx.client_capabilities
         supported = capabilities is not None and capabilities.roots is not None
-        if supported and own is None and not env.get("TANGENT_PROJECT"):
+        if supported and own is None and not chosen_folder(env):
             if not ctx.session.can_send_request:
                 return ListRoots()  # 2026 protocol: the SDK asks as part of this call
             # Older protocol: ask directly, so that a client that answers with an
@@ -74,7 +74,7 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
             projects = known()
             if name not in projects:
                 listed = ", ".join(projects) or "none"
-                raise TangentError(f'No set-up project is named "{name}". Known: {listed}.')
+                raise OffstemError(f'No set-up project is named "{name}". Known: {listed}.')
             active = projects[name]
         if active is None:
             if own is None:
@@ -98,10 +98,10 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
             current = store.current_branch(session_id)
             ending = footer(name_of(folder), current, store.path(current.id))
             return f"{text}\n\n{ending}"
-        except TangentError as e:
+        except OffstemError as e:
             raise ToolError(str(e)) from e
         except sqlite3.Error as e:
-            raise ToolError(f"Tangent couldn't use its database in {folder}: {e}") from e
+            raise ToolError(f"Offstem couldn't use its database in {folder}: {e}") from e
 
     def status(store: Store) -> str:
         text = status_text(store.current_branch(session_id), store.unfinished())
@@ -120,7 +120,7 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
     Project = str | None
 
     @server.tool(structured_output=False)
-    def tangent_status(ctx: Context, roots: Roots, project: Project = None) -> str:
+    def offstem_status(ctx: Context, roots: Roots, project: Project = None) -> str:
         """Show the current branch and the project's open and parked branches."""
         return run(ctx, roots, project, status)
 

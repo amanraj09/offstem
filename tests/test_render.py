@@ -1,7 +1,7 @@
 from dataclasses import replace
 
-from tangent_mcp.models import Branch, Note
-from tangent_mcp.render import (
+from offstem.models import Branch, Note
+from offstem.render import (
     back_line,
     branch_line,
     detail_text,
@@ -30,7 +30,7 @@ def test_branch_line_without_summary():
 
 
 def test_footer():
-    assert footer("repo", b7) == 'Tangent · repo · current: "Caching" (b7, parked)'
+    assert footer("repo", b7) == 'Offstem · repo · current: "Caching" (b7, parked)'
 
 
 def test_others_text():
@@ -103,9 +103,9 @@ def test_question_line():
 def test_footer_path():
     path = [titled("Storage"), titled("Which database?", kind="question")]
     assert footer("repo", titled("SQLite"), path) == (
-        'Tangent · repo · current: "SQLite" (b7, open) · path: Storage › Which database?'
+        'Offstem · repo · current: "SQLite" (b7, open) · path: Storage › Which database?'
     )
-    assert footer("repo", titled("SQLite"), []) == 'Tangent · repo · current: "SQLite" (b7, open)'
+    assert footer("repo", titled("SQLite"), []) == 'Offstem · repo · current: "SQLite" (b7, open)'
 
 
 def test_footer_path_cut():

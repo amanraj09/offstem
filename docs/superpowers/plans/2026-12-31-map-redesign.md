@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Make the Tangent map easy to read at a glance: summary bar, bigger status-labelled cards, a reading view with Edit behind a button, filter and search, and a calm theme.
+**Goal:** Make the Offstem map easy to read at a glance: summary bar, bigger status-labelled cards, a reading view with Edit behind a button, filter and search, and a calm theme.
 
-**Architecture:** Pure logic (badges, counts, filtering, node building) stays in `ui/tree.py` and is unit-tested. `ui/app.py` is reorganised into summary bar, tree, and reading/edit panel. `tangent ui` passes the theme options.
+**Architecture:** Pure logic (badges, counts, filtering, node building) stays in `ui/tree.py` and is unit-tested. `ui/app.py` is reorganised into summary bar, tree, and reading/edit panel. `offstem ui` passes the theme options.
 
 **Tech Stack:** Streamlit 1.69 (`st.badge`, `st.segmented_control`, bordered `st.container`), `streamlit-flow-component`, pytest, `streamlit.testing.v1.AppTest`.
 
-**Spec:** [2026-12-31-map-redesign-design.md](../specs/2026-12-31-map-redesign-design.md), building on [2026-12-18-tangent-design.md](../specs/2026-12-18-tangent-design.md) §10.
+**Spec:** [2026-12-31-map-redesign-design.md](../specs/2026-12-31-map-redesign-design.md), building on [2026-12-18-offstem-design.md](../specs/2026-12-18-offstem-design.md) §10.
 
 ## Global Constraints
 
@@ -17,7 +17,7 @@
 - The root is never a card. Clicking the project name opens its reading view, which has no status control and no delete.
 - Agent-written text is always passed through `plain()` (titles, summaries, notes, agent names) wherever it is shown as markdown.
 - Only the tree and the summary bar refresh every 3 seconds; the reading and edit panel stays outside the refreshing part.
-- `tangent ui` adds `--theme.base light`, `--theme.primaryColor #2563eb`, `--theme.baseFontSize 17`, `--client.toolbarMode minimal`, on top of today's privacy options.
+- `offstem ui` adds `--theme.base light`, `--theme.primaryColor #2563eb`, `--theme.baseFontSize 17`, `--client.toolbarMode minimal`, on top of today's privacy options.
 
 ## Review Focus
 
@@ -31,16 +31,16 @@
 
 | File | Change |
 |---|---|
-| `src/tangent_mcp/ui/tree.py` | Status style, badge text, counts, filtering; `build_nodes` drops the root and supports dimmed context nodes |
-| `src/tangent_mcp/ui/app.py` | Summary bar, legend, filter and search, reading view, edit mode |
-| `src/tangent_mcp/cli.py` | Theme options |
+| `src/offstem/ui/tree.py` | Status style, badge text, counts, filtering; `build_nodes` drops the root and supports dimmed context nodes |
+| `src/offstem/ui/app.py` | Summary bar, legend, filter and search, reading view, edit mode |
+| `src/offstem/cli.py` | Theme options |
 | `tests/test_ui.py`, `tests/test_cli.py` | Updated and new tests |
 
 ---
 
 ### Task 1: Tree logic
 
-**Files:** Modify `src/tangent_mcp/ui/tree.py`; test `tests/test_ui.py` (pure-function part).
+**Files:** Modify `src/offstem/ui/tree.py`; test `tests/test_ui.py` (pure-function part).
 
 **Interfaces — Produces:**
 
@@ -101,7 +101,7 @@ def test_current_card_says_you_are_here():
 
 ### Task 2: The page
 
-**Files:** Modify `src/tangent_mcp/ui/app.py`; test `tests/test_ui.py` (page part).
+**Files:** Modify `src/offstem/ui/app.py`; test `tests/test_ui.py` (page part).
 
 **Interfaces — Consumes:** everything from Task 1; `Store` as today.
 
@@ -138,7 +138,7 @@ def test_current_card_says_you_are_here():
 - [ ] **Step 2:** Run `uv run pytest -q tests/test_ui.py`. Expected: the new and updated tests FAIL.
 - [ ] **Step 3:** Rewrite `app.py` per the decisions above.
 - [ ] **Step 4:** Run `uv run pytest -q`. Expected: all PASS.
-- [ ] **Step 5: Check it in a browser** with the scratch demo project (`tangent ui <demo>` on a spare port). Confirm:
+- [ ] **Step 5: Check it in a browser** with the scratch demo project (`offstem ui <demo>` on a spare port). Confirm:
   - cards are readable without zooming
   - the badges, the current marker and the summary bar look right
   - filter and search work on the Map view
@@ -153,7 +153,7 @@ def test_current_card_says_you_are_here():
 
 ### Task 3: Theme
 
-**Files:** Modify `src/tangent_mcp/cli.py`; test `tests/test_cli.py`.
+**Files:** Modify `src/offstem/cli.py`; test `tests/test_cli.py`.
 
 - [ ] **Step 1: Write the failing test.** Extend the expected options in `test_ui_command_is_local_and_private` with the four theme and toolbar options from Global Constraints.
 - [ ] **Step 2:** Run `uv run pytest -q tests/test_cli.py`. Expected: FAIL on the options dict.

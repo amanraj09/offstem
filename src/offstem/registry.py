@@ -4,15 +4,17 @@ import json
 import os
 from pathlib import Path
 
-from .project import DATA_DIR, DB_NAME
+from .project import OLD_DATA_DIR, db_file
 
 
 def list_path(home: Path) -> Path:
-    return home / ".tangent" / "projects.json"
+    return home / ".offstem" / "projects.json"
 
 
 def load(home: Path) -> list[Path]:
     path = list_path(home)
+    if not path.exists():
+        path = home / OLD_DATA_DIR / "projects.json"  # kept from before the rename, until saved
     try:
         data = json.loads(path.read_text("utf-8"))
         return [Path(p) for p in data["projects"] if isinstance(p, str)]
@@ -49,7 +51,7 @@ def unregister(home: Path, folder: Path) -> None:
 
 
 def is_usable(folder: Path) -> bool:
-    return (folder / DATA_DIR / DB_NAME).is_file()
+    return db_file(folder).is_file()
 
 
 def names(folders: list[Path]) -> dict[str, Path]:

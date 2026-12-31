@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from tangent_mcp.models import Branch
-from tangent_mcp.project import peek_store
-from tangent_mcp.registry import is_usable, load, names
-from tangent_mcp.ui.tree import counts
+from offstem.models import Branch
+from offstem.project import peek_store
+from offstem.registry import is_usable, load, names
+from offstem.ui.tree import counts
 
 RECENT = 3
 

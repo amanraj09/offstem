@@ -2,10 +2,10 @@ import pytest
 from mcp import Client
 from mcp.types import ErrorData, Implementation, ListRootsResult, Root
 
-from tangent_mcp.project import open_store
-from tangent_mcp.registry import load, register
-from tangent_mcp.rules import SERVER_INSTRUCTIONS
-from tangent_mcp.server import build_server
+from offstem.project import open_store
+from offstem.registry import load, register
+from offstem.rules import SERVER_INSTRUCTIONS
+from offstem.server import build_server
 
 pytestmark = pytest.mark.anyio
 
@@ -51,21 +51,21 @@ async def call(client, tool, **args):
 async def test_start_branch_footer(repo, home):
     async with connect(repo, home) as c:
         text = await call(c, "start_branch", title="Caching", short_summary="Redis or memory")
-    assert text.endswith('\n\nTangent · repo · current: "Caching" (b1, open)')
+    assert text.endswith('\n\nOffstem · repo · current: "Caching" (b1, open)')
 
 
 async def test_lists_exactly_eight_tools(repo, home):
     async with connect(repo, home) as c:
         names = {t.name for t in (await c.list_tools()).tools}
     assert names == {
-        "tangent_status", "start_branch", "switch_branch", "close_branch",
+        "offstem_status", "start_branch", "switch_branch", "close_branch",
         "add_note", "get_branch", "find_branches", "offer_options",
     }
 
 
 async def test_every_tool_result_has_footer(repo, home):
     calls = [
-        ("tangent_status", {}),
+        ("offstem_status", {}),
         ("start_branch", {"title": "A", "short_summary": "a"}),
         ("add_note", {"text": "n"}),
         ("get_branch", {"branch_id": "b1"}),
@@ -76,12 +76,12 @@ async def test_every_tool_result_has_footer(repo, home):
     async with connect(repo, home) as c:
         for tool, args in calls:
             last = (await call(c, tool, **args)).splitlines()[-1]
-            assert last.startswith("Tangent · repo · current: "), tool
+            assert last.startswith("Offstem · repo · current: "), tool
 
 
 async def test_results_are_not_sent_twice(repo, home):
     async with connect(repo, home) as c:
-        assert (await c.call_tool("tangent_status", {})).structured_content is None
+        assert (await c.call_tool("offstem_status", {})).structured_content is None
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
@@ -118,7 +118,7 @@ async def test_resume_across_sessions(repo, home):
         await call(c, "start_branch", title="Caching", short_summary="Redis")
         await call(c, "close_branch", summary="s", conclusion="later", status="parked")
     async with connect(repo, home) as c:
-        status = await call(c, "tangent_status")
+        status = await call(c, "offstem_status")
         assert "b1 [parked] Caching" in status and '"repo" (b0, open)' in status
         assert (await call(c, "switch_branch", branch_id="b1")).endswith('"Caching" (b1, open)')
 
@@ -127,16 +127,16 @@ async def test_concluded_branch_found_by_find_not_status(repo, home):
     async with connect(repo, home) as c:
         await call(c, "start_branch", title="Caching", short_summary="Redis")
         await call(c, "close_branch", summary="s", conclusion="c", status="concluded")
-        assert "Caching" not in await call(c, "tangent_status")
+        assert "Caching" not in await call(c, "offstem_status")
         assert "b1 [concluded] Caching" in await call(c, "find_branches", query="caching")
 
 
 async def test_unusable_folder_is_tool_error(plain, home):
     async with connect(plain, home) as c:
-        result = await c.call_tool("tangent_status", {})
-        assert result.is_error and "tangent init" in result.content[0].text
-        (plain / ".tangent").mkdir()  # the user runs `tangent init`
-        await call(c, "tangent_status")
+        result = await c.call_tool("offstem_status", {})
+        assert result.is_error and "offstem init" in result.content[0].text
+        (plain / ".offstem").mkdir()  # the user runs `offstem init`
+        await call(c, "offstem_status")
 
 
 async def test_unknown_branch_is_tool_error(repo, home):
@@ -190,7 +190,7 @@ async def test_failing_roots_request_falls_back_to_cwd(repo, home):
         return ErrorData(code=-32603, message="no folder open")
 
     async with connect(repo, home, mode="legacy", list_roots_callback=roots) as c:
-        assert '"repo" (b0, open)' in await call(c, "tangent_status")
+        assert '"repo" (b0, open)' in await call(c, "offstem_status")
 
 
 @pytest.fixture
@@ -208,7 +208,7 @@ def titles(folder):
 
 async def test_chat_registers_its_project(repo, home):
     async with connect(repo, home) as c:
-        await call(c, "tangent_status")
+        await call(c, "offstem_status")
     assert load(home) == [repo.resolve()]
 
 
@@ -224,24 +224,24 @@ async def test_place_kept_per_project(repo, other, home):
     async with connect(repo, home) as c:
         await call(c, "start_branch", title="A topic", short_summary="a")
         await call(c, "start_branch", title="B topic", short_summary="b", project="other")
-        text = await call(c, "tangent_status", project="repo")
-    assert text.endswith('Tangent · repo · current: "A topic" (b1, open)')
+        text = await call(c, "offstem_status", project="repo")
+    assert text.endswith('Offstem · repo · current: "A topic" (b1, open)')
 
 
 async def test_unknown_project_is_error(repo, other, tmp_path, home):
     (tmp_path / "bare").mkdir()
     register(home, tmp_path / "bare")  # listed, but not set up
     async with connect(repo, home) as c:
-        await call(c, "tangent_status")
+        await call(c, "offstem_status")
         for name in ("nope", "bare"):
             result = await c.call_tool("start_branch", {"title": "X", "short_summary": "x", "project": name})
             assert result.is_error and "repo" in result.content[0].text and "other" in result.content[0].text
-    assert titles(repo) == [] and titles(other) == [] and not (tmp_path / "bare" / ".tangent").exists()
+    assert titles(repo) == [] and titles(other) == [] and not (tmp_path / "bare" / ".offstem").exists()
 
 
 async def test_status_lists_other_projects(repo, other, home):
     async with connect(repo, home) as c:
-        text = await call(c, "tangent_status")
+        text = await call(c, "offstem_status")
     assert "Other projects (pass project to record there): other" in text
 
 
@@ -257,11 +257,11 @@ def broken(tmp_path, home):
     (locked / ".git").mkdir(parents=True)
     open_store(locked)  # created normally, then locked
     corrupt = tmp_path / "corrupt"
-    (corrupt / ".tangent").mkdir(parents=True)
-    (corrupt / ".tangent" / "tangent.db").write_bytes(b"not a database" * 100)
+    (corrupt / ".offstem").mkdir(parents=True)
+    (corrupt / ".offstem" / "offstem.db").write_bytes(b"not a database" * 100)
     for folder in (locked, corrupt):
         register(home, folder)
-    data = locked / ".tangent"
+    data = locked / ".offstem"
     for path in (*data.iterdir(), data):
         path.chmod(0o500 if path.is_dir() else 0o400)
     yield locked, corrupt
@@ -271,15 +271,15 @@ def broken(tmp_path, home):
 
 async def test_one_broken_project_doesnt_break_status(repo, other, broken, home):
     async with connect(repo, home) as c:
-        text = await call(c, "tangent_status")
+        text = await call(c, "offstem_status")
     # The read-only one can still be read; the corrupt one is left out.
     assert "Other projects (pass project to record there): locked, other" in text
 
 
 async def test_database_error_is_tool_error(repo, broken, home):
     async with connect(repo, home) as c:
-        await call(c, "tangent_status")
-        result = await c.call_tool("tangent_status", {"project": "locked"})
+        await call(c, "offstem_status")
+        result = await c.call_tool("offstem_status", {"project": "locked"})
     assert result.is_error and "locked" in result.content[0].text
 
 
@@ -303,7 +303,7 @@ async def test_status_lists_unfinished_questions(repo, home):
     async with connect(repo, home) as c:
         await call(c, "offer_options", question="Which database?", options=["SQLite", "Postgres"])
         await call(c, "close_branch", summary="s", conclusion="later", status="parked")
-        text = await call(c, "tangent_status")
+        text = await call(c, "offstem_status")
     assert "b1 [parked] Which database? — untried: SQLite, Postgres" in text
     assert "b2 [untried]" not in text.split("Questions with untried options:")[0]
 

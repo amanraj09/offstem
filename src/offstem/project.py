@@ -1,15 +1,29 @@
-"""Which folder is the project, and may Tangent keep a database there."""
+"""Which folder is the project, and may Offstem keep a database there."""
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
-from .models import TangentError
+from .models import OffstemError
 from .store import Store
 
-DATA_DIR = ".tangent"
-DB_NAME = "tangent.db"
+DATA_DIR = ".offstem"
+DB_NAME = "offstem.db"
+# Offstem was called Tangent. Projects set up then keep their data where it was.
+OLD_DATA_DIR = ".tangent"
+OLD_DB_NAME = "tangent.db"
+ENV_NAMES = ("OFFSTEM_PROJECT", "TANGENT_PROJECT")
+
+
+def chosen_folder(env: Mapping[str, str]) -> str | None:
+    return next((env[name] for name in ENV_NAMES if env.get(name)), None)
+
+
+def db_file(project: Path) -> Path:
+    new = project / DATA_DIR / DB_NAME
+    old = project / OLD_DATA_DIR / OLD_DB_NAME
+    return old if not new.exists() and old.is_file() else new
 
 
 def git_top_level(path: Path) -> Path | None:
@@ -37,25 +51,27 @@ def _root_folder(roots: Sequence[str]) -> Path | None:
 def resolve_project(
     env: Mapping[str, str], roots: Sequence[str], cwd: Path, home: Path
 ) -> Path:
-    chosen = env.get("TANGENT_PROJECT")
+    chosen = chosen_folder(env)
     if chosen:
         folder = Path(chosen).expanduser().resolve()
         if not folder.is_dir():
-            raise TangentError(f"TANGENT_PROJECT is set to {folder}, which isn't a folder.")
+            raise OffstemError(f"OFFSTEM_PROJECT is set to {folder}, which isn't a folder.")
         return project_repo(folder, home) or folder
 
     folder = (_root_folder(roots) or cwd).resolve()
     repo = project_repo(folder, home)
     project = repo or folder
-    if (project / DATA_DIR).is_dir() or repo:
+    if (project / DATA_DIR).is_dir() or (project / OLD_DATA_DIR).is_dir() or repo:
         return project
-    raise TangentError(
-        f"Tangent isn't set up for {project}. Run `tangent init` there, or set"
-        " TANGENT_PROJECT to your project's folder."
+    raise OffstemError(
+        f"Offstem isn't set up for {project}. Run `offstem init` there, or set"
+        " OFFSTEM_PROJECT to your project's folder."
     )
 
 
 def create_data_dir(project: Path) -> Path:
+    if db_file(project).parent.name == OLD_DATA_DIR:
+        return db_file(project)
     folder = project / DATA_DIR
     folder.mkdir(exist_ok=True)
     ignore = folder / ".gitignore"
@@ -66,7 +82,7 @@ def create_data_dir(project: Path) -> Path:
 
 def peek_store(project: Path) -> Store:
     """Read another project without writing to it (it may be read-only or busy)."""
-    return Store.peek(project / DATA_DIR / DB_NAME)
+    return Store.peek(db_file(project))
 
 
 def open_store(project: Path) -> Store:

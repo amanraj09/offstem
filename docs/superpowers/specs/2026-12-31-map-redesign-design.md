@@ -1,8 +1,8 @@
-# Tangent map redesign — Design
+# Offstem map redesign — Design
 
 Date: 2026-12-31
 Status: approved 2026-12-31
-Builds on: [2026-12-18-tangent-design.md](2026-12-18-tangent-design.md) §10
+Builds on: [2026-12-18-offstem-design.md](2026-12-18-offstem-design.md) §10
 
 ## Intent
 
@@ -74,7 +74,7 @@ keeps the swap-later option the original design wanted.
 - **Edit mode** shows today's form (title, short summary, summary, conclusion,
   status) with Save and Cancel. Notes are added and deleted from the reading
   view. Delete branch lives in edit mode, with today's confirmation.
-- **Theme** (passed as `streamlit run` options by `tangent ui`): primary
+- **Theme** (passed as `streamlit run` options by `offstem ui`): primary
   `#2563eb`, light background, `toolbarMode = minimal`. Base font size slightly
   larger than default.
 - **Empty states**: no branches yet → one friendly line explaining that

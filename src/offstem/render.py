@@ -23,7 +23,7 @@ def branch_line(b: Branch) -> str:
 
 def footer(project: str, current: Branch, path: list[Branch] = ()) -> str:
     title = cut(current.title, TITLE_LENGTH)
-    text = f'Tangent · {project} · current: "{title}" ({current.id}, {current.status})'
+    text = f'Offstem · {project} · current: "{title}" ({current.id}, {current.status})'
     titles = [cut(b.title, PATH_TITLE_LENGTH) for b in path]
     if len(titles) > PATH_KEEP:
         titles = [titles[0], "…", *titles[-(PATH_KEEP - 1):]]

@@ -1,4 +1,4 @@
-"""The `tangent` command. Heavy imports stay inside the commands that need them."""
+"""The `offstem` command. Heavy imports stay inside the commands that need them."""
 
 import argparse
 import os
@@ -7,7 +7,7 @@ import sys
 from importlib.util import find_spec
 from pathlib import Path
 
-from .models import TangentError
+from .models import OffstemError
 from .source import UI_COMMAND
 
 
@@ -27,19 +27,19 @@ def _init(args: argparse.Namespace) -> int:
 
 
 def _ui(args: argparse.Namespace) -> int:
-    from .project import DATA_DIR, DB_NAME, resolve_project
+    from .project import db_file, resolve_project
 
     project = ""  # none: the overview of all projects
     if args.path:
         folder = Path(args.path).expanduser().resolve()
         if not folder.is_dir():
-            raise TangentError(f"{folder} isn't a folder.")
+            raise OffstemError(f"{folder} isn't a folder.")
         found = resolve_project({}, [], folder, Path.home())
-        if not (found / DATA_DIR / DB_NAME).exists():
-            raise TangentError(f"Nothing has been recorded for {found} yet.")
+        if not db_file(found).exists():
+            raise OffstemError(f"Nothing has been recorded for {found} yet.")
         project = str(found)
     if not (find_spec("streamlit") and find_spec("streamlit_flow")):
-        raise TangentError(f"The map needs Streamlit. Run:\n  {UI_COMMAND}")
+        raise OffstemError(f"The map needs Streamlit. Run:\n  {UI_COMMAND}")
     app = Path(__file__).parent / "ui" / "app.py"
     return subprocess.call([
         sys.executable, "-m", "streamlit", "run", str(app),
@@ -63,7 +63,7 @@ def _hook(_args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="tangent", description="Keep track of where your AI agent discussions branch."
+        prog="offstem", description="Keep track of where your AI agent discussions branch."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     serve = commands.add_parser("serve", help="run the MCP server (your agent starts this)")
@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.run(args)
-    except TangentError as e:
+    except OffstemError as e:
         print(e, file=sys.stderr)
         return 1
     except KeyboardInterrupt:

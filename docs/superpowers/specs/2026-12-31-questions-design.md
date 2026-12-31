@@ -8,7 +8,7 @@ The user's own words describe how design discussions go: the agent asks a few qu
 offers some options; the user asks about the details of each option; and once the
 discussion has gone deep enough, "I forget where did it start".
 
-Today Tangent loses exactly that starting point:
+Today Offstem loses exactly that starting point:
 
 - When the agent presents options, nothing is recorded unless the agent judges one of them
   worth a branch. The question and any options nobody explored are lost.
@@ -17,9 +17,9 @@ Today Tangent loses exactly that starting point:
 ## Goals
 
 1. **Options are recorded.** When the agent asks the user to choose between options on a
-   real topic, Tangent records the question and every option, including the ones nobody
+   real topic, Offstem records the question and every option, including the ones nobody
    explores.
-2. **The way back is known.** Tangent always knows the path from the project to the current
+2. **The way back is known.** Offstem always knows the path from the project to the current
    branch, and which questions still have options nobody has tried.
 3. **The user can ask.** When the user asks "where was I?", "take me back" or similar, the
    agent answers with the path and the questions that still have untried options.
@@ -74,7 +74,7 @@ Today Tangent loses exactly that starting point:
   - A read-only peek never migrates. It treats a missing `kind` as `topic`.
 - **Tolerant reading (my call).** From now on, rows are read by named columns, so a column a
   later version adds doesn't crash an earlier one. A status the map doesn't know is shown
-  plainly. Versions of Tangent from before this change can't read a migrated database, so
+  plainly. Versions of Offstem from before this change can't read a migrated database, so
   every agent should use the same version. Today that's a single install.
 - **What counts as an option (my call):** every direct child of a question, including one
   the agent started there with a new title. All of them count in "2 of 3 tried", in the
@@ -92,7 +92,7 @@ eight tools.
 - The question becomes the session's current branch.
 - **No duplicates.** If an open or parked question with the same title (ignoring case and
   surrounding spaces) already sits under the same parent:
-  - Tangent reuses that question and adds only the options it doesn't already have, again
+  - Offstem reuses that question and adds only the options it doesn't already have, again
     ignoring case.
   - It makes that question current.
 - It returns the question line and one line per option, each with its id.
@@ -101,7 +101,7 @@ eight tools.
 the same way a switch already reopens closed branches.
 
 - As a safety net: if `start_branch` is called directly under a question with a title equal
-  to one of that question's options (ignoring case), Tangent switches to that option
+  to one of that question's options (ignoring case), Offstem switches to that option
   instead of creating a duplicate.
 
 **Closing an option** works like closing any branch: the session moves to its parent, which
@@ -117,14 +117,14 @@ status is `concluded` or `parked`. Options that were never tried stay `untried`.
 project:
 
 ```
-Tangent · repo · current: "SQLite" (b5, open) · path: Storage › Which database?
+Offstem · repo · current: "SQLite" (b5, open) · path: Storage › Which database?
 ```
 
 - The path lists the ancestors' titles below the project root, each cut to 40 characters.
 - If there are more than 4 ancestors, it shows the first, "…", and the last 3.
 - The whole footer stays within 300 characters.
 
-**`tangent_status`** adds two things:
+**`offstem_status`** adds two things:
 
 - the path to the current branch;
 - **Unfinished questions:** every open or parked question that still has untried options,
@@ -143,9 +143,9 @@ under their question.
   offer_options with the question and the options, before they choose. Exploring an option
   is switch_branch to it, and follow-ups about it are notes inside it. Trivial choices are
   not recorded."*
-- *"If the user asks where they were or to go back, call tangent_status and tell them their
+- *"If the user asks where they were or to go back, call offstem_status and tell them their
   path and the questions with untried options, then switch if they pick one. That is the
-  only time you mention Tangent."*
+  only time you mention Offstem."*
 
 The token budget test (under 8000 characters for tool schemas plus instructions) must still
 pass.

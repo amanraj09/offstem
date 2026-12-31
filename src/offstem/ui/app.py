@@ -1,4 +1,4 @@
-"""The overview of all projects, and each project's map. Started by `tangent ui`,
+"""The overview of all projects, and each project's map. Started by `offstem ui`,
 with a project folder as its argument to open that map first."""
 
 import sys
@@ -7,11 +7,11 @@ from pathlib import Path
 
 import streamlit as st
 
-from tangent_mcp.models import Branch, TangentError
-from tangent_mcp.project import open_store
-from tangent_mcp.registry import is_usable, load, names, register, unregister
-from tangent_mcp.store import MAP_SESSION
-from tangent_mcp.ui.tree import (
+from offstem.models import Branch, OffstemError
+from offstem.project import open_store
+from offstem.registry import is_usable, load, names, register, unregister
+from offstem.store import MAP_SESSION
+from offstem.ui.tree import (
     MapNode,
     badge_text,
     build_nodes,
@@ -23,7 +23,7 @@ from tangent_mcp.ui.tree import (
     subtree_size,
     tried_text,
 )
-from tangent_mcp.ui.overview import ago, project_cards
+from offstem.ui.overview import ago, project_cards
 
 REFRESH_SECONDS = 3
 STATUSES = ["open", "concluded", "parked"]
@@ -36,7 +36,7 @@ HOME = Path.home()
 PAGE_STATE = ("opened", "confirm_delete", "editing", "drawn", "flow", "flow_seen", "show", "search")
 state = st.session_state
 
-# `tangent ui <folder>` opens that map first; after that the address decides.
+# `offstem ui <folder>` opens that map first; after that the address decides.
 if len(sys.argv) > 1 and sys.argv[1] and not state.get("started"):
     first = Path(sys.argv[1]).resolve()
     register(HOME, first)
@@ -51,7 +51,7 @@ chosen = st.query_params.get("project")
 def overview() -> None:
     cards = project_cards(HOME)
     if not cards:
-        st.info("No projects yet. Run `tangent init` in a project folder.")
+        st.info("No projects yet. Run `offstem init` in a project folder.")
         return
     now = datetime.now(UTC)
     columns = st.columns(2, gap="medium")
@@ -83,14 +83,14 @@ def overview() -> None:
 
 
 if chosen not in usable:
-    st.set_page_config(page_title="Tangent", page_icon="🌿", layout="wide")
-    st.title("Tangent")
+    st.set_page_config(page_title="Offstem", page_icon="🌿", layout="wide")
+    st.title("Offstem")
     st.caption("Your projects, most recently discussed first. Click one to open its map.")
     overview()
     st.stop()
 
 project = usable[chosen]
-st.set_page_config(page_title=f"Tangent · {project.name}", page_icon="🌿", layout="wide")
+st.set_page_config(page_title=f"Offstem · {project.name}", page_icon="🌿", layout="wide")
 store = open_store(project)
 if state.get("shown_project") != project:  # nothing carries over from another map
     for key in PAGE_STATE:
@@ -108,7 +108,7 @@ state.setdefault("view", "Map")
 def open_branch(branch_id: str | None) -> None:
     try:
         state.opened = store.get_branch(branch_id) if branch_id else None
-    except TangentError:  # deleted since the page was drawn
+    except OffstemError:  # deleted since the page was drawn
         state.opened = None
     state.version += 1
     state.confirm_delete = None
@@ -343,7 +343,7 @@ def notes_section(branch: Branch) -> None:
         if st.form_submit_button("Add note"):
             try:
                 store.add_note(MAP_SESSION, text, branch.id)
-            except TangentError as e:
+            except OffstemError as e:
                 st.error(str(e))
             else:
                 st.rerun()
@@ -378,7 +378,7 @@ def edit_form(opened: Branch, current: Branch) -> None:
             try:
                 # Only what the user changed: an agent may have edited the rest.
                 store.update_branch(opened.id, **changed_fields(opened, edited))
-            except TangentError as e:
+            except OffstemError as e:
                 st.error(str(e))
             else:
                 go(opened.id)
@@ -419,7 +419,7 @@ def panel() -> None:
         return
     try:
         branch = store.get_branch(opened.id)
-    except TangentError:
+    except OffstemError:
         open_branch(None)
         st.warning("That branch no longer exists.")
         return
