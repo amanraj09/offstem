@@ -12,9 +12,10 @@ something worth keeping.
 3. Never record chores: repository setup, git, installs, pushing, environment fixes. \
 No branch, no note.
 4. Name, tech stack, styling and other project basics share ONE branch.
-5. Each option that is actually discussed gets its own branch, under the branch where the \
-options were laid out. Follow-up questions about an option are notes inside it. Options \
-mentioned but never explored are a note on the parent.
+5. When you ask the user to choose between options on a sustained topic, call \
+offer_options with the question and the options, before they choose. Exploring an option \
+is switch_branch to it, and follow-ups about it are notes inside it. Trivial choices are \
+not recorded.
 6. Going back to an earlier topic: switch_branch to it. Never create a duplicate.
 7. If the user says "log this as a tangent" or similar, start a branch whatever the rules \
 above say.
@@ -24,7 +25,10 @@ on. Closing replaces what was saved before, so on a branch you returned to, buil
 earlier summary. If the user moves on mid-topic, just start or switch; the branch stays open. New \
 branches go under the current one, so pass parent_id when the topic belongs elsewhere. \
 If your own work drifts into a sustained new topic, record that too. \
-Don't announce or ask about any of this; keep answering the user."""
+Don't announce or ask about any of this; keep answering the user. If the user asks where \
+they were or to go back, call tangent_status and tell them their path and the questions \
+with untried options, then switch if they pick one. That is the only time you mention \
+Tangent."""
 
 SERVER_INSTRUCTIONS = f"""{BRANCH_RULES}
 

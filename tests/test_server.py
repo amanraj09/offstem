@@ -54,12 +54,12 @@ async def test_start_branch_footer(repo, home):
     assert text.endswith('\n\nTangent · repo · current: "Caching" (b1, open)')
 
 
-async def test_lists_exactly_seven_tools(repo, home):
+async def test_lists_exactly_eight_tools(repo, home):
     async with connect(repo, home) as c:
         names = {t.name for t in (await c.list_tools()).tools}
     assert names == {
         "tangent_status", "start_branch", "switch_branch", "close_branch",
-        "add_note", "get_branch", "find_branches",
+        "add_note", "get_branch", "find_branches", "offer_options",
     }
 
 
@@ -281,3 +281,34 @@ async def test_database_error_is_tool_error(repo, broken, home):
         await call(c, "tangent_status")
         result = await c.call_tool("tangent_status", {"project": "locked"})
     assert result.is_error and "locked" in result.content[0].text
+
+
+async def test_offer_options_tool(repo, home):
+    async with connect(repo, home) as c:
+        await call(c, "start_branch", title="Storage", short_summary="s")
+        text = await call(c, "offer_options", question="Which database?", options=["SQLite", "Postgres"])
+    assert "b2 [open] question: Which database?" in text and "b3 [untried] SQLite" in text
+    assert text.endswith('current: "Which database?" (b2, open) · path: Storage')
+
+
+async def test_closing_option_reports_back(repo, home):
+    async with connect(repo, home) as c:
+        await call(c, "offer_options", question="Which database?", options=["SQLite", "Postgres"])
+        await call(c, "switch_branch", branch_id="b2")
+        text = await call(c, "close_branch", summary="s", conclusion="Fine", status="concluded")
+    assert 'Back at question b1 "Which database?". Tried: SQLite (concluded). Untried: Postgres.' in text
+
+
+async def test_status_lists_unfinished_questions(repo, home):
+    async with connect(repo, home) as c:
+        await call(c, "offer_options", question="Which database?", options=["SQLite", "Postgres"])
+        await call(c, "close_branch", summary="s", conclusion="later", status="parked")
+        text = await call(c, "tangent_status")
+    assert "b1 [parked] Which database? — untried: SQLite, Postgres" in text
+    assert "b2 [untried]" not in text.split("Questions with untried options:")[0]
+
+
+async def test_rules_mention_offer_options(repo, home):
+    async with connect(repo, home) as c:
+        assert "offer_options" in c.instructions and "where they were" in c.instructions
+        assert "Options mentioned but never explored are a note" not in c.instructions

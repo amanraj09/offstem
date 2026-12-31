@@ -2,11 +2,13 @@ from dataclasses import replace
 
 from tangent_mcp.models import Branch, Note
 from tangent_mcp.render import (
+    back_line,
     branch_line,
     detail_text,
     footer,
     matches_text,
     others_text,
+    questions_text,
     status_text,
 )
 
@@ -86,3 +88,46 @@ def test_matches():
 def test_no_matches():
     text = matches_text("kafka", [])
     assert "No branches match" in text and "kafka" in text
+
+
+def titled(title, status="open", **kw):
+    return replace(b7, title=title, status=status, **kw)
+
+
+def test_question_line():
+    assert branch_line(titled("Which database?", kind="question", short_summary="")) == (
+        "b7 [open] question: Which database?"
+    )
+
+
+def test_footer_path():
+    path = [titled("Storage"), titled("Which database?", kind="question")]
+    assert footer("repo", titled("SQLite"), path) == (
+        'Tangent · repo · current: "SQLite" (b7, open) · path: Storage › Which database?'
+    )
+    assert footer("repo", titled("SQLite"), []) == 'Tangent · repo · current: "SQLite" (b7, open)'
+
+
+def test_footer_path_cut():
+    path = [titled(f"Level {i} " + "x" * 60) for i in range(6)]
+    text = footer("repo", titled("Here"), path)
+    assert len(text) <= 300 and "Level 0" in text and "Level 1" not in text and "Level 5" in text
+    assert " › … › " in text and "x" * 40 not in text
+
+
+def test_back_line():
+    q = titled("Which database?", kind="question")
+    options = [titled("SQLite", "concluded"), titled("Postgres", "untried"), titled("Plain files", "untried")]
+    assert back_line(q, options) == (
+        'Back at question b7 "Which database?". Tried: SQLite (concluded).'
+        " Untried: Postgres, Plain files."
+    )
+    assert back_line(q, options[1:]) == 'Back at question b7 "Which database?". Untried: Postgres, Plain files.'
+
+
+def test_questions_text():
+    q = titled("Which database?", "parked", kind="question")
+    assert questions_text([(q, [titled("Postgres", "untried")])]) == (
+        "Questions with untried options:\nb7 [parked] Which database? — untried: Postgres"
+    )
+    assert questions_text([]) == ""

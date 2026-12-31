@@ -1,4 +1,4 @@
-"""The MCP server: seven tools over the stores of the user's projects."""
+"""The MCP server: eight tools over the stores of the user's projects."""
 
 import sqlite3
 import warnings
@@ -18,9 +18,11 @@ from .registry import is_usable, load, names, register
 from .render import (
     branch_line,
     detail_text,
+    back_line,
     footer,
     matches_text,
     others_text,
+    questions_text,
     status_text,
 )
 from .rules import SERVER_INSTRUCTIONS
@@ -93,7 +95,9 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
             register(home, folder)
             store.ensure_session(session_id, agent)
             text = action(store)
-            return f"{text}\n\n{footer(name_of(folder), store.current_branch(session_id))}"
+            current = store.current_branch(session_id)
+            ending = footer(name_of(folder), current, store.path(current.id))
+            return f"{text}\n\n{ending}"
         except TangentError as e:
             raise ToolError(str(e)) from e
         except sqlite3.Error as e:
@@ -101,6 +105,7 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
 
     def status(store: Store) -> str:
         text = status_text(store.current_branch(session_id), store.unfinished())
+        text = "\n\n".join(p for p in (text, questions_text(store.unfinished_questions())) if p)
         others = []
         for n, f in known().items():
             if f != active:
@@ -157,12 +162,32 @@ def build_server(env: Mapping[str, str], cwd: Path, home: Path) -> MCPServer:
         project: Project = None,
     ) -> str:
         """Save a branch's summary and conclusion and close it. Defaults to the current branch, then moves to its parent."""
-        return run(
-            ctx, roots, project,
-            lambda s: "Closed " + branch_line(
-                s.close_branch(session_id, summary, conclusion, status, branch_id)
-            ),
-        )
+        def close(s: Store) -> str:
+            was = s.current_branch(session_id)
+            closed = s.close_branch(session_id, summary, conclusion, status, branch_id)
+            text = "Closed " + branch_line(closed)
+            now = s.current_branch(session_id)
+            if was.id == closed.id and now.kind == "question":
+                text += "\n" + back_line(now, s.children(now.id))
+            return text
+
+        return run(ctx, roots, project, close)
+
+    @server.tool(structured_output=False)
+    def offer_options(
+        ctx: Context,
+        roots: Roots,
+        question: str,
+        options: list[str],
+        parent_id: str | None = None,
+        project: Project = None,
+    ) -> str:
+        """Record a question you asked the user and the options you offered, before they choose. Options start untried."""
+        def offer(s: Store) -> str:
+            asked, offered = s.offer_options(session_id, question, options, parent_id)
+            return "\n".join([f"Recorded {branch_line(asked)}", *(branch_line(o) for o in offered)])
+
+        return run(ctx, roots, project, offer)
 
     @server.tool(structured_output=False)
     def add_note(
