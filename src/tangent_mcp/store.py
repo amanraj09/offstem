@@ -1,13 +1,14 @@
 """The only code that touches the database."""
 
-import re
 import os
+import re
 import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from dataclasses import fields
 from typing import get_args
 
 from .models import Branch, Note, Session, Status, TangentError
@@ -17,8 +18,8 @@ MAP_SESSION = "map"
 BUSY_TIMEOUT_MS = 5000
 EDITABLE = ("title", "short_summary", "summary", "conclusion", "status")
 
-SCHEMA = (
-    """CREATE TABLE IF NOT EXISTS branches (
+MAX_OPTIONS = 8
+BRANCHES_TABLE = """CREATE TABLE {name} (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         parent_id INTEGER REFERENCES branches(id) ON DELETE CASCADE,
         title TEXT NOT NULL,
@@ -26,12 +27,21 @@ SCHEMA = (
         summary TEXT NOT NULL DEFAULT '',
         conclusion TEXT NOT NULL DEFAULT '',
         status TEXT NOT NULL DEFAULT 'open'
-            CHECK (status IN ('open', 'concluded', 'parked')),
+            CHECK (status IN ('open', 'concluded', 'parked', 'untried')),
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         created_by_agent TEXT NOT NULL,
-        created_in_session TEXT NOT NULL
-    )""",
+        created_in_session TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'topic' CHECK (kind IN ('topic', 'question'))
+    )"""
+OLD_COLUMNS = (
+    "id, parent_id, title, short_summary, summary, conclusion, status,"
+    " created_at, updated_at, created_by_agent, created_in_session"
+)
+BRANCH_FIELDS = tuple(f.name for f in fields(Branch))
+
+SCHEMA = (
+    BRANCHES_TABLE.format(name="IF NOT EXISTS branches"),
     "CREATE INDEX IF NOT EXISTS branches_parent ON branches(parent_id)",
     """CREATE TABLE IF NOT EXISTS notes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -71,8 +81,14 @@ def _title(text: str) -> str:
 
 def _check_status(status: str) -> str:
     if status not in get_args(Status):
-        raise TangentError(f"Unknown status '{status}'. Use open, concluded or parked.")
+        raise TangentError(
+            f"Unknown status '{status}'. Use open, concluded, parked or untried."
+        )
     return status
+
+
+def _same(a: str, b: str) -> bool:
+    return _one_line(a).casefold() == _one_line(b).casefold()
 
 
 def _key(branch_id: str) -> int:
@@ -82,15 +98,13 @@ def _key(branch_id: str) -> int:
     return int(match[1])
 
 
-def _branch(row: sqlite3.Row) -> Branch:
-    parent = row["parent_id"]
-    return Branch(
-        **{
-            **dict(row),
-            "id": f"b{row['id']}",
-            "parent_id": None if parent is None else f"b{parent}",
-        }
-    )
+def _branch(row: sqlite3.Row | dict) -> Branch:
+    # By name, so a column added by a later version (or not yet added) is fine.
+    values = {name: row[name] for name in BRANCH_FIELDS if name in row.keys()}
+    parent = values["parent_id"]
+    values["id"] = f"b{values['id']}"
+    values["parent_id"] = None if parent is None else f"b{parent}"
+    return Branch(**values)
 
 
 def _note(row: sqlite3.Row) -> Note:
@@ -113,6 +127,7 @@ class Store:
     def __init__(self, db_path: Path, project_name: str):
         self._path = db_path
         self._use_wal()
+        self._migrate()
         with self._write() as db:
             for statement in SCHEMA:
                 db.execute(statement)
@@ -123,6 +138,46 @@ class Store:
                 " VALUES (0, ?, ?, ?, 'tangent', '')",
                 (_one_line(project_name) or "project", now, now),
             )
+
+    def _migrate(self) -> None:
+        """Rebuild an older `branches` table, whose status check predates `untried`.
+        SQLite can't change a CHECK in place. Foreign keys are off so that dropping the
+        old table doesn't cascade into notes."""
+        def outdated(db: sqlite3.Connection) -> bool:
+            row = db.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'branches'"
+            ).fetchone()
+            return row is not None and "'untried'" not in row[0]
+
+        with self._read() as db:
+            if not outdated(db):
+                return
+            db.execute("PRAGMA foreign_keys = OFF")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if outdated(db):  # another process may have just done it
+                    sequence = db.execute(
+                        "SELECT seq FROM sqlite_sequence WHERE name = 'branches'"
+                    ).fetchone()
+                    db.execute(BRANCHES_TABLE.format(name="branches_new"))
+                    db.execute(
+                        f"INSERT INTO branches_new ({OLD_COLUMNS})"
+                        f" SELECT {OLD_COLUMNS} FROM branches"
+                    )
+                    db.execute("DROP TABLE branches")
+                    db.execute("ALTER TABLE branches_new RENAME TO branches")
+                    db.execute("CREATE INDEX IF NOT EXISTS branches_parent ON branches(parent_id)")
+                    if sequence:
+                        db.execute(
+                            "UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'branches'",
+                            (sequence[0],),
+                        )
+                    if db.execute("PRAGMA foreign_key_check").fetchone():
+                        raise TangentError("The database's links are broken; nothing was changed.")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
+            db.execute("COMMIT")
 
     @classmethod
     def peek(cls, db_path: Path) -> "Store":
@@ -186,6 +241,17 @@ class Store:
         return _branch(row)
 
     @staticmethod
+    def _children(db: sqlite3.Connection, key: int) -> list[Branch]:
+        return [_branch(r) for r in db.execute(
+            "SELECT * FROM branches WHERE parent_id = ? ORDER BY id", (key,)
+        )]
+
+    @staticmethod
+    def _open(db: sqlite3.Connection, key: int) -> None:
+        db.execute("UPDATE branches SET status = 'open', updated_at = ? WHERE id = ?",
+                   (_now(), key))
+
+    @staticmethod
     def _get_session(db: sqlite3.Connection, session_id: str) -> Session:
         row = db.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
         if row is None:
@@ -247,8 +313,16 @@ class Store:
         with self._write() as db:
             session = self._seen(db, session_id)
             parent = _key(parent_id or session.current_branch_id)
-            self._get(db, parent)
+            above = self._get(db, parent)
             now = _now()
+            if above.kind == "question":
+                for child in self._children(db, parent):
+                    if _same(child.title, title):  # it's one of the options: explore it
+                        self._open(db, _key(child.id))
+                        self._move(db, session_id, _key(child.id))
+                        return self._get(db, _key(child.id))
+            if above.status == "untried":
+                self._open(db, parent)
             key = db.execute(
                 "INSERT INTO branches (parent_id, title, short_summary, created_at,"
                 " updated_at, created_by_agent, created_in_session)"
@@ -264,12 +338,57 @@ class Store:
         with self._write() as db:
             self._seen(db, session_id)
             self._get(db, key)
-            db.execute(
-                "UPDATE branches SET status = 'open', updated_at = ? WHERE id = ?",
-                (_now(), key),
-            )
+            self._open(db, key)
             self._move(db, session_id, key)
             return self._get(db, key)
+
+    def offer_options(
+        self,
+        session_id: str,
+        question: str,
+        options: list[str],
+        parent_id: str | None = None,
+    ) -> tuple[Branch, list[Branch]]:
+        """Record a question and the options offered for it, as untried children.
+        The same question under the same parent is reused; options it has are skipped."""
+        title = _title(question)
+        names = [_one_line(o) for o in options]
+        if not 2 <= len(names) <= MAX_OPTIONS or not all(names):
+            raise TangentError(f"Offer between 2 and {MAX_OPTIONS} options, each with a name.")
+        with self._write() as db:
+            session = self._seen(db, session_id)
+            parent = _key(parent_id or session.current_branch_id)
+            above = self._get(db, parent)
+            if above.status == "untried":
+                self._open(db, parent)  # offering options inside it means exploring it
+            now = _now()
+            existing = next(
+                (b for b in self._children(db, parent)
+                 if b.kind == "question" and b.status in ("open", "parked")
+                 and _same(b.title, title)),
+                None,
+            )
+            if existing:
+                key = _key(existing.id)
+                self._open(db, key)
+            else:
+                key = db.execute(
+                    "INSERT INTO branches (parent_id, title, kind, created_at, updated_at,"
+                    " created_by_agent, created_in_session) VALUES (?, ?, 'question', ?, ?, ?, ?)",
+                    (parent, title, now, now, session.agent, session_id),
+                ).lastrowid
+            have = [b.title for b in self._children(db, key)]
+            for name in names:
+                if not any(_same(name, h) for h in have):
+                    have.append(name)
+                    db.execute(
+                        "INSERT INTO branches (parent_id, title, status, created_at,"
+                        " updated_at, created_by_agent, created_in_session)"
+                        " VALUES (?, ?, 'untried', ?, ?, ?, ?)",
+                        (key, name, now, now, session.agent, session_id),
+                    )
+            self._move(db, session_id, key)
+            return self._get(db, key), self._children(db, key)
 
     def close_branch(
         self,
@@ -279,7 +398,7 @@ class Store:
         status: Status,
         branch_id: str | None = None,
     ) -> Branch:
-        if _check_status(status) == "open":
+        if _check_status(status) not in ("concluded", "parked"):
             raise TangentError("Close a branch as concluded or parked.")
         if branch_id is None:
             self._check_still_there(session_id)
@@ -353,8 +472,35 @@ class Store:
 
     def unfinished(self) -> list[Branch]:
         return self._branches(
-            "WHERE id != 0 AND status != 'concluded' ORDER BY updated_at DESC, id DESC"
+            "WHERE id != 0 AND status IN ('open', 'parked') ORDER BY updated_at DESC, id DESC"
         )
+
+    def path(self, branch_id: str) -> list[Branch]:
+        """The branches between the project root and this one, top first."""
+        with self._read() as db:
+            branch, above = self._get(db, _key(branch_id)), []
+            while branch.parent_id is not None:
+                branch = self._get(db, _key(branch.parent_id))
+                above.append(branch)
+        return [b for b in reversed(above) if b.parent_id is not None]
+
+    def unfinished_questions(self, limit: int = 10) -> list[tuple[Branch, list[Branch]]]:
+        """Open or parked questions that still have untried options, newest first."""
+        if not self._has_kind():  # an older database, only peeked at
+            return []
+        questions = self._branches(
+            "WHERE kind = 'question' AND status IN ('open', 'parked')"
+            " AND id IN (SELECT parent_id FROM branches WHERE status = 'untried')"
+            " ORDER BY updated_at DESC, id DESC LIMIT ?",
+            (limit,),
+        )
+        return [
+            (q, [b for b in self.children(q.id) if b.status == "untried"]) for q in questions
+        ]
+
+    def _has_kind(self) -> bool:
+        with self._read() as db:
+            return any(row[1] == "kind" for row in db.execute("PRAGMA table_info(branches)"))
 
     def all_branches(self) -> list[Branch]:
         return self._branches("ORDER BY id")
@@ -402,9 +548,9 @@ class Store:
 
     # --- what the map edits ---
 
-    def update_branch(self, branch_id: str, **fields: str) -> Branch:
+    def update_branch(self, branch_id: str, **changes: str) -> Branch:
         key = _key(branch_id)
-        unknown = set(fields) - set(EDITABLE)
+        unknown = set(changes) - set(EDITABLE)
         if unknown:
             raise TangentError(f"Can't change {', '.join(sorted(unknown))}.")
         clean = {
@@ -414,11 +560,17 @@ class Store:
             "summary": str.strip,
             "conclusion": str.strip,
         }
-        values = {name: clean[name](value) for name, value in fields.items()}
+        values = {name: clean[name](value) for name, value in changes.items()}
         if key == 0 and values.get("status", "open") != "open":
             raise TangentError("The project's root branch always stays open.")
         with self._write() as db:
-            self._get(db, key)
+            branch = self._get(db, key)
+            if values.get("status") == "untried" and branch.status != "untried":
+                parent = branch.parent_id and self._get(db, _key(branch.parent_id))
+                if not parent or parent.kind != "question":
+                    raise TangentError("Only an option offered for a question can be untried.")
+                if self._children(db, key):
+                    raise TangentError("It has branches under it, so it has been tried.")
             if values:
                 assignments = ", ".join(f"{name} = ?" for name in values)
                 db.execute(

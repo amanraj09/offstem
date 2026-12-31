@@ -224,3 +224,170 @@ def test_last_activity(store):
     assert store.last_activity() == before  # the map looking isn't activity
     branch = store.start_branch("s1", "A", "a")
     assert store.last_activity() >= branch.updated_at >= before
+
+
+# --- questions and options ---
+
+import sqlite3  # noqa: E402
+import threading  # noqa: E402
+
+
+def offer(store, *options, question="Which database?", **kw):
+    return store.offer_options("s1", question, list(options), **kw)
+
+
+def test_offer_creates_question_and_untried_options(store):
+    store.start_branch("s1", "Storage", "Where data lives")
+    question, options = offer(store, "SQLite", "Postgres", "Plain files")
+    assert (question.kind, question.parent_id, question.title) == ("question", "b1", "Which database?")
+    assert [(o.title, o.status, o.parent_id, o.kind) for o in options] == [
+        (t, "untried", question.id, "topic") for t in ("SQLite", "Postgres", "Plain files")
+    ]
+    assert store.current_branch("s1").id == question.id
+
+
+def test_offer_needs_two_to_eight(store):
+    for options in (["Only"], [f"O{i}" for i in range(9)], ["A", " "]):
+        with pytest.raises(TangentError):
+            offer(store, *options)
+    assert [b.id for b in store.all_branches()] == ["b0"]
+
+
+def test_offer_twice_reuses(store):
+    question, _ = offer(store, "SQLite", "Postgres")
+    store.switch_branch("s1", "b0")
+    again, options = offer(store, "sqlite", "Files", question=" which DATABASE? ")
+    assert again.id == question.id
+    assert [o.title for o in options] == ["SQLite", "Postgres", "Files"]
+    assert len(store.all_branches()) == 5
+
+
+def test_switch_opens_untried(store):
+    _, (sqlite, _) = offer(store, "SQLite", "Postgres")
+    assert store.switch_branch("s1", sqlite.id).status == "open"
+
+
+def test_start_under_question_reuses_option(store):
+    question, (sqlite, _) = offer(store, "SQLite", "Postgres")
+    started = store.start_branch("s1", " sqlite ", "one file")
+    assert started.id == sqlite.id and started.status == "open"
+    assert len(store.children(question.id)) == 2
+
+
+def test_offer_under_untried_opens_it(store):
+    _, (sqlite, _) = offer(store, "SQLite", "Postgres")
+    store.switch_branch("s1", "b0")
+    nested, _ = offer(store, "WAL", "Rollback", question="Journal mode?", parent_id=sqlite.id)
+    assert store.get_branch(sqlite.id).status == "open" and nested.parent_id == sqlite.id
+
+
+def test_path(store):
+    store.start_branch("s1", "Storage", "s")
+    _, (sqlite, _) = offer(store, "SQLite", "Postgres")
+    assert [b.title for b in store.path(sqlite.id)] == ["Storage", "Which database?"]
+    assert store.path("b1") == [] and store.path("b0") == []
+
+
+def test_unfinished_questions_include_parked(store):
+    q1, (a, b) = offer(store, "A", "B", question="First?")
+    store.switch_branch("s1", "b0")
+    q2, (c, d) = offer(store, "C", "D", question="Second?")
+    store.close_branch("s1", "s", "c", "parked")
+    store.switch_branch("s1", c.id)
+    store.switch_branch("s1", d.id)  # every option tried: not unfinished
+    found = store.unfinished_questions()
+    assert [(q.id, [o.title for o in untried]) for q, untried in found] == [(q1.id, ["A", "B"])]
+    store.close_branch("s1", "s", "c", "concluded", branch_id=d.id)
+    store.update_branch(d.id, status="untried")
+    assert [q.title for q, _ in store.unfinished_questions()] == ["Second?", "First?"]
+    assert store.unfinished_questions()[0][0].status == "parked"
+
+
+def test_unfinished_excludes_untried(store):
+    offer(store, "A", "B")
+    assert [b.title for b in store.unfinished()] == ["Which database?"]
+
+
+def test_untried_only_for_childless_options(store):
+    _, (a, _) = offer(store, "A", "B")
+    store.start_branch("s1", "Deeper", "d", parent_id=a.id)
+    for branch_id in (a.id, "b1"):
+        with pytest.raises(TangentError):
+            store.update_branch(branch_id, status="untried")
+    with pytest.raises(TangentError):
+        store.close_branch("s1", "s", "c", "untried")
+
+
+OLD_SCHEMA = """
+CREATE TABLE branches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id INTEGER REFERENCES branches(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    short_summary TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    conclusion TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'concluded', 'parked')),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    created_by_agent TEXT NOT NULL, created_in_session TEXT NOT NULL);
+CREATE INDEX branches_parent ON branches(parent_id);
+CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT,
+    branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+    text TEXT NOT NULL, created_at TEXT NOT NULL, agent TEXT NOT NULL, session TEXT NOT NULL);
+CREATE TABLE sessions (id TEXT PRIMARY KEY, agent TEXT NOT NULL, started_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL, current_branch_id INTEGER NOT NULL REFERENCES branches(id),
+    deleted_branch TEXT);
+INSERT INTO branches VALUES (0, NULL, 'demo', '', '', '', 'open', 't', 't', 'tangent', '');
+INSERT INTO branches VALUES (1, 0, 'Storage', 'Where', 'Sum', 'Con', 'parked', 't', 't', 'cursor', 's1');
+INSERT INTO branches VALUES (5, 1, 'Gone soon', '', '', '', 'open', 't', 't', 'cursor', 's1');
+DELETE FROM branches WHERE id = 5;
+INSERT INTO notes VALUES (1, 1, 'Keep me', 't', 'cursor', 's1');
+INSERT INTO sessions VALUES ('s1', 'cursor', 't', 't', 1, NULL);
+"""
+
+
+def old_database(tmp_path):
+    path = tmp_path / "old.db"
+    db = sqlite3.connect(path)
+    db.executescript(OLD_SCHEMA)
+    db.close()
+    return path
+
+
+def test_migration_keeps_everything(tmp_path):
+    s = Store(old_database(tmp_path), "demo")
+    storage = s.get_branch("b1")
+    assert (storage.title, storage.status, storage.kind, storage.summary) == ("Storage", "parked", "topic", "Sum")
+    assert [n.text for n in s.notes("b1")] == ["Keep me"] and s.current_branch("s1").id == "b1"
+    question, _ = s.offer_options("s1", "Which?", ["A", "B"])
+    assert question.id == "b6"  # the counter survived: b5 is never reused
+    s.delete_branch("b1")
+    assert s.notes("b1") == []  # cascades still work
+
+
+def test_concurrent_migration(tmp_path):
+    path = old_database(tmp_path)
+    errors = []
+
+    def open_it():
+        try:
+            Store(path, "demo")
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=open_it) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == [] and [b.title for b in Store(path, "demo").all_branches()] == ["demo", "Storage"]
+
+
+def test_peek_old_database(tmp_path):
+    peeked = Store.peek(old_database(tmp_path))
+    assert peeked.get_branch("b1").kind == "topic" and peeked.unfinished_questions() == []
+
+
+def test_unknown_columns_are_ignored(store):
+    with sqlite3.connect(store._path) as db:
+        db.execute("ALTER TABLE branches ADD COLUMN from_the_future TEXT")
+    assert store.get_branch("b0").title == "demo"

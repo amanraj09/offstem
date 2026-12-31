@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
-Status = Literal["open", "concluded", "parked"]
+Status = Literal["open", "concluded", "parked", "untried"]
+Kind = Literal["topic", "question"]
 
 
 class TangentError(Exception):
@@ -21,6 +22,7 @@ class Branch:
     updated_at: str
     created_by_agent: str
     created_in_session: str
+    kind: Kind = "topic"  # a question holds the options offered as its children
 
 
 @dataclass(frozen=True)
