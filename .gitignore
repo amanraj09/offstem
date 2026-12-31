@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local data
+*.sqlite
+*.sqlite3
+*.db
+.offstem/
+.tangent/
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Environment / editors / OS
+.env
+.idea/
+.vscode/
+.DS_Store
