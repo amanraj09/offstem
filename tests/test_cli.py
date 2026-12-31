@@ -77,6 +77,10 @@ def test_ui_command_is_local_and_private(repo, tmp_path, monkeypatch):
         "--server.address": "localhost",
         "--server.showEmailPrompt": "false",
         "--browser.gatherUsageStats": "false",
+        "--theme.base": "light",
+        "--theme.primaryColor": "#2563eb",
+        "--theme.baseFontSize": "17",
+        "--client.toolbarMode": "minimal",
     }
     assert argv[argv.index("--") + 1 :] == [str(repo)]
 
