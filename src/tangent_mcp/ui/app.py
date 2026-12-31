@@ -14,6 +14,7 @@ from tangent_mcp.ui.tree import (
     build_nodes,
     changed_fields,
     counts,
+    is_new_click,
     plain,
     subtree_size,
 )
@@ -53,7 +54,10 @@ def go(branch_id: str) -> None:
 
 
 def clear_filters() -> None:
-    state.show, state.search = "All", ""
+    # Clicked inside the tree fragment, which can't redraw the controls above it:
+    # ask for a full run, which clears them before they are drawn.
+    state.clear_filters = True
+    st.rerun()
 
 
 def status_filter() -> str | None:
@@ -162,7 +166,10 @@ def draw_map(nodes: list[MapNode]) -> str | None:
         min_zoom=0.8,
         hide_watermark=True,
     )
-    clicked = state.flow.selected_id if state.flow.timestamp != before else None
+    if not is_new_click(state.flow.timestamp, before, state.get("flow_seen")):
+        return None
+    state.flow_seen = state.flow.timestamp
+    clicked = state.flow.selected_id
     return None if clicked == "hub" else clicked
 
 
@@ -187,7 +194,8 @@ def tree() -> None:
     nodes = build_nodes(branches, store.active_branch_id(), status_filter(), state.search)
     if not nodes:
         st.info("No branches match.")
-        st.button("Clear filters", on_click=clear_filters)
+        if st.button("Clear filters"):
+            clear_filters()
         return
     clicked = draw_map(nodes) if state.view == "Map" else draw_list(nodes)
     if clicked:
@@ -337,6 +345,8 @@ def panel() -> None:
         reading_view(branch)
 
 
+if state.pop("clear_filters", False):
+    state.show, state.search = "All", ""
 summary_bar()
 controls()
 left, right = st.columns([3, 2], gap="large")

@@ -16,6 +16,7 @@ from tangent_mcp.ui.tree import (
     build_nodes,
     changed_fields,
     counts,
+    is_new_click,
     matching,
     subtree_size,
 )
@@ -98,6 +99,15 @@ def test_search_is_case_insensitive_and_needs_every_word():
     tree = [make("b0", None), make("b1", "b0", "Cache layer", short_summary="Redis or memory")]
     assert matching(tree, None, "redis CACHE")[0] == {"b1"}
     assert matching(tree, None, "redis kafka")[0] == set()
+
+
+def test_click_counts_once():
+    # The map returns what was sent (no click), then a click, then the same click
+    # again after the page sends a rebuilt map.
+    assert not is_new_click(returned=5, sent=5, seen=None)
+    assert is_new_click(returned=9, sent=5, seen=None)
+    assert not is_new_click(returned=9, sent=12, seen=9)
+    assert is_new_click(returned=20, sent=12, seen=9)
 
 
 def test_changed_fields_only():

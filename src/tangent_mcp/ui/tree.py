@@ -115,6 +115,15 @@ def build_nodes(
     return nodes
 
 
+def is_new_click(returned: int, sent: int, seen: int | None) -> bool:
+    """Whether the map's returned timestamp is a click not yet handled.
+
+    The map keeps returning its last click until it is clicked again, even after
+    the page sends it a rebuilt map, so a click is new only once.
+    """
+    return returned != sent and returned != seen
+
+
 def changed_fields(opened: Branch, edited: dict[str, str]) -> dict[str, str]:
     return {name: value for name, value in edited.items() if value != getattr(opened, name)}
 
