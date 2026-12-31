@@ -10,7 +10,14 @@ from streamlit.testing.v1 import AppTest
 import tangent_mcp.ui
 from tangent_mcp.models import Branch
 from tangent_mcp.project import open_store
-from tangent_mcp.ui.tree import build_nodes, changed_fields, subtree_size
+from tangent_mcp.ui.tree import (
+    badge_text,
+    build_nodes,
+    changed_fields,
+    counts,
+    matching,
+    subtree_size,
+)
 
 APP = str(Path(tangent_mcp.ui.__file__).parent / "app.py")
 
@@ -31,29 +38,65 @@ TREE = [
 
 def test_nodes_are_depth_first_with_depth():
     nodes = build_nodes(TREE, "b3")
-    assert [(n.id, n.depth) for n in nodes] == [
-        ("b0", 0), ("b1", 1), ("b3", 2), ("b10", 2), ("b2", 1),
-    ]
+    assert [(n.id, n.depth) for n in nodes] == [("b1", 0), ("b3", 1), ("b10", 1), ("b2", 0)]
+
+
+def test_root_is_not_a_card():
+    nodes = build_nodes(TREE, "b3")
+    assert "b0" not in {n.id for n in nodes}
+    assert [(n.id, n.parent_id, n.depth) for n in nodes][:2] == [("b1", None, 0), ("b3", "b1", 1)]
 
 
 def test_very_deep_trees_work():
     chain = [make("b0", None)] + [make(f"b{i}", f"b{i - 1}") for i in range(1, 3000)]
-    assert build_nodes(chain, "b0")[-1].depth == 2999
+    assert build_nodes(chain, "b0")[-1].depth == 2998
 
 
 def test_current_is_marked_once():
     assert [n.id for n in build_nodes(TREE, "b3") if n.is_current] == ["b3"]
 
 
+def test_current_card_says_you_are_here():
+    labels = {n.id: n.label for n in build_nodes(TREE, "b3")}
+    assert "you are here" in labels["b3"] and "you are here" not in labels["b1"]
+
+
 def test_label_has_status_and_escapes_html():
-    branch = make("b0", None, "<b>x</b>", short_summary="y" * 300, status="parked")
-    label = build_nodes([branch], "b0")[0].label
-    assert "<b>x</b>" not in label and "parked" in label and "y" * 81 not in label
+    tree = [make("b0", None), make("b1", "b0", "<b>x</b>", short_summary="y" * 300, status="parked")]
+    label = build_nodes(tree, "b0")[0].label
+    assert "<b>x</b>" not in label and "⏸ parked" in label and "y" * 81 not in label
 
 
 def test_status_colors_differ():
-    branches = [make("b0", None), make("b1", "b0", status="parked"), make("b2", "b0", status="concluded")]
-    assert len({n.color for n in build_nodes(branches, "b0")}) == 3
+    branches = [make("b0", None), make("b1", "b0"), make("b2", "b0", status="parked"),
+                make("b3", "b0", status="concluded")]
+    assert [n.color for n in build_nodes(branches, "b0")] == ["#2563eb", "#d97706", "#16a34a"]
+
+
+def test_badge_text():
+    assert [badge_text(s) for s in ("open", "parked", "concluded")] == [
+        "○ open", "⏸ parked", "✓ concluded",
+    ]
+
+
+def test_counts_exclude_root():
+    assert counts(TREE) == {"open": 3, "parked": 1, "concluded": 0}
+
+
+def test_filter_by_status_keeps_ancestors_as_context():
+    assert matching(TREE, "parked", "") == ({"b3"}, {"b1"})
+    nodes = build_nodes(TREE, "b0", status="parked")
+    assert [(n.id, n.dimmed) for n in nodes] == [("b1", True), ("b3", False)]
+
+
+def test_no_filter_matches_everything():
+    assert matching(TREE, None, " ") == ({"b1", "b2", "b3", "b10"}, set())
+
+
+def test_search_is_case_insensitive_and_needs_every_word():
+    tree = [make("b0", None), make("b1", "b0", "Cache layer", short_summary="Redis or memory")]
+    assert matching(tree, None, "redis CACHE")[0] == {"b1"}
+    assert matching(tree, None, "redis kafka")[0] == set()
 
 
 def test_changed_fields_only():
